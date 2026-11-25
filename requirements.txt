@@ -1,0 +1,8 @@
+torch
+numpy
+pandas
+scikit-learn
+matplotlib
+pillow
+pyarrow
+huggingface_hub
