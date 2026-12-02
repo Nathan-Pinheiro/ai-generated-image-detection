@@ -1,0 +1,210 @@
+% Compile on Overleaf with the IEEEtran conference template, or locally:
+%   pdflatex main ; bibtex main ; pdflatex main ; pdflatex main
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\begin{document}
+
+\title{Real-Only Anomaly Detection for AI-Generated Images\\Generalising to Unseen Generators}
+
+% TODO: replace with the real names and affiliation.
+\author{
+\IEEEauthorblockN{[Author 1] \and [Author 2]}
+\IEEEauthorblockA{Neural Networks and Deep Learning, 2026/2027}
+}
+
+\maketitle
+
+\begin{abstract}
+Detectors of AI-generated images work well on the generators they were
+trained on and degrade sharply on unseen ones. We study this gap on a subset
+of GenImage with six generators, holding out Midjourney. A convolutional
+network trained from scratch reaches AUC 0.87 on the generators it has seen
+but only 0.62--0.68 on the held-out one. We then remove the dependence on
+generators by training on real photographs only. Seven anomaly scores, from
+global and patch autoencoders to frozen DINOv2 features, never exceed a mean
+AUC of 0.61, and several fall far below chance. Reconstruction error turns
+out to measure image smoothness, and its direction depends on the generator. A second
+approach, a frozen foundation model with a lightweight head trained under
+heavy augmentation, is in progress.
+\end{abstract}
+
+\section{Introduction}
+Detectors of AI-generated images are known to exploit generator-specific
+artefacts \cite{wang2020cnn,ojha2023towards}. They perform well in-domain and
+poorly out-of-domain, which we frame as a domain adaptation problem: seen
+generators form the source domain, unseen generators or degraded images the
+target domain.
+
+The project compares two strategies. The first, studied here, frames
+detection as one-class classification: a model is fitted only on real
+photographs and any generated image is treated as out-of-distribution. This
+removes the dependency on the training generators by construction. The
+second, still in progress, freezes a large vision backbone and trains only a
+lightweight head, with aggressive augmentation to destroy high-frequency
+shortcuts. Section~\ref{sec:partA} reports the completed experiments of the
+first strategy; Section~\ref{sec:partB} describes the protocol of the second.
+
+\section{Data and Protocol}
+\label{sec:data}
+We use GenImage \cite{zhu2023genimage} and six generators: ADM, BigGAN, GLIDE,
+Midjourney, Stable Diffusion (SD) and VQDM. All use the same 1000 ImageNet
+classes and provide $224\times224$ images. We keep 400 training and 150 test
+images per class per generator.
+
+The real side is shared: 2\,057 photographs for fitting, every seventh kept
+for validation, and 900 held-out test photographs. Every model is fitted on
+the real training split only, except the supervised baseline of
+Section~\ref{sec:baseline}. At test time, the 900 real test photographs are
+compared with the 150 fakes of each generator. Midjourney is never used for
+fitting and acts as the unseen generator.
+
+We report AUC and the true positive rate at 5\% false positive rate
+(TPR@5\%), the operating point that matters in practice. Real-only scores are
+fitted on the training photographs and evaluated on the test photographs:
+fitting and evaluating on the same images inflates every reconstruction-based
+score.
+
+\section{Supervised Baseline}
+\label{sec:baseline}
+Four models are trained from scratch on real and fake images of the five
+seen generators: three convolutional networks (tiny, small, wide) and a
+multi-layer perceptron on raw pixels. Training uses binary cross-entropy and
+early stopping on a validation split. Table~\ref{tab:baseline} reports the
+result. The convolutional networks reach AUC 0.86--0.87 in-domain but only
+0.62--0.68 on Midjourney, and TPR@5\% falls to 0.03--0.07. This gap is the
+target of the project.
+
+\begin{table}[t]
+\centering
+\caption{Supervised baseline trained on the five seen generators and
+evaluated on their test splits (seen) and on Midjourney's test split
+(unseen).}
+\label{tab:baseline}
+\small
+\begin{tabular}{lccc}
+\toprule
+Model & Seen AUC & Unseen AUC & Unseen TPR@5\% \\
+\midrule
+Tiny CNN  & 0.856 & 0.685 & 0.060 \\
+Small CNN & 0.869 & 0.668 & 0.027 \\
+Wide CNN  & 0.869 & 0.616 & 0.040 \\
+Pixel MLP & 0.541 & 0.519 & 0.073 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Part A: Real-Only Anomaly Detection}
+\label{sec:partA}
+
+\subsection{Global autoencoder}
+A convolutional autoencoder is trained at $128\times128$ on real photographs
+with a mean squared error loss. The anomaly score is the reconstruction
+error. Averaged over the six generators the AUC is 0.42, but the direction is
+not stable: BigGAN scores 0.28, meaning fakes are reconstructed better than
+real photographs, while SD scores 0.68. The autoencoder models smoothness,
+and generated images are smoother than photographs.
+
+\subsection{Patch autoencoder and manifold split}
+Working at the native resolution, a second autoencoder sees $56\times56$
+patches with stride 28, giving 49 patches per image. Reconstruction error
+drops to 0.32 mean AUC: at local scale generated patches are reconstructed
+almost perfectly. The useful signal is therefore not the error but the
+embedding. A PCA fitted on real patch embeddings splits the distance into an
+\emph{along} part, inside the directions in which real photographs vary, and
+an \emph{off} part, the residual outside them. The off-manifold distance
+reaches 0.61 mean AUC and stays above 0.58 for every generator, the most
+stable floor of the variants. Under-training or shrinking the patch encoder
+raises reconstruction AUC from 0.32 to 0.43, still far from usable.
+
+\subsection{Frozen DINOv2 features}
+DINOv2-S/14 \cite{oquab2024dinov2} is used frozen at $224\times224$, with a
+reference set of real embeddings only. The CLS token is at chance (0.52).
+Statistics of the 256 patch tokens reach 0.57. DINOv2 is trained to be
+invariant to appearance, and the real/fake cue that survives the benchmark
+preprocessing is a low-level appearance cue, so a semantic encoder discards
+it.
+
+\begin{table*}[t]
+\centering
+\caption{Real-only anomaly detection, AUC per generator. All models are
+fitted on real training photographs and evaluated on the 900 real test
+photographs against 150 fakes per generator. Midjourney is unseen during
+fitting. Best mean in bold.}
+\label{tab:realonly}
+\small
+\begin{tabular}{lcccccccc}
+\toprule
+Score & ADM & BigGAN & GLIDE & Midjourney & SD & VQDM & Mean & Min \\
+\midrule
+Global AE, reconstruction      & 0.321 & 0.278 & 0.470 & 0.478 & 0.685 & 0.270 & 0.417 & 0.270 \\
+Global AE, latent Mahalanobis  & 0.522 & 0.543 & 0.596 & 0.619 & 0.610 & 0.585 & 0.579 & 0.522 \\
+Patch AE, reconstruction       & 0.364 & 0.100 & 0.150 & 0.346 & 0.615 & 0.350 & 0.321 & 0.100 \\
+Patch AE, along manifold       & 0.505 & 0.608 & 0.655 & 0.609 & 0.612 & 0.673 & \textbf{0.610} & 0.505 \\
+Patch AE, off manifold         & 0.597 & 0.578 & 0.622 & 0.594 & 0.644 & 0.618 & 0.609 & \textbf{0.578} \\
+DINOv2 CLS, kNN                & 0.546 & 0.537 & 0.500 & 0.511 & 0.499 & 0.545 & 0.523 & 0.499 \\
+DINOv2 tokens, along manifold  & 0.462 & 0.579 & 0.576 & 0.587 & 0.621 & 0.590 & 0.569 & 0.462 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Findings}
+Three observations hold across the variants.
+(i) The ceiling is about AUC 0.6. Patch size, encoder capacity and early
+stopping do not move it.
+(ii) The direction depends on the generator. For reconstruction-based
+scores, smooth generators (BigGAN, GLIDE, VQDM) are below chance, the noisier
+SD is above, so no single global threshold can work.
+(iii) A stronger encoder does not help: the cue is low-level, and semantic
+invariance removes it. Fig.~\ref{fig:plane} makes the first point visual: all
+generators overlap the real cloud, and the separation is a tail effect.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/embedding_plane.png}
+\caption{Autoencoder feature space, PCA fitted on real photographs only.
+Generated images lie inside the real cloud; the signal is a displacement of
+the tail, not a separate cluster.}
+\label{fig:plane}
+\end{figure}
+
+\section{Part B: Frozen Foundation Model with Augmentation}
+\label{sec:partB}
+This part is in progress and is led by the second author. A large frozen
+backbone (CLIP \cite{radford2021clip} or DINOv2) feeds a linear classification head. The head is
+trained on real and fake images of the five seen generators, with aggressive
+augmentation (JPEG compression, blur, resizing) during training to destroy
+high-frequency artefacts. Evaluation uses the same protocol as
+Section~\ref{sec:data}: Midjourney is held out, and degraded test images are
+scored separately. The hypothesis is that augmentation forces the head to
+rely on semantic inconsistencies, which should transfer better than the
+low-level cue exploited by Part A.
+
+\emph{Status: experiments running; results and discussion to be added.}
+
+\section{Discussion and Limitations}
+At TPR@5\%, every real-only score is weak (0.03--0.11): AUC 0.6 is not a
+usable detector. With 900 real and 150 fake images per generator, the 95\%
+confidence interval on AUC is about $\pm0.05$, so differences below that
+should not be ranked. The baseline selects its epoch on the seen test splits,
+so its in-domain AUC is mildly optimistic; the unseen score is unaffected.
+The central observation is that the real/fake difference is not a shared
+signature but a displacement whose sign varies with the generator. Frequency
+and noise residuals computed before resizing and JPEG are the natural next
+measurement; they are not covered here.
+
+\section{Conclusion}
+A detector trained only on real images does not depend on a generator, but
+its discrimination saturates around AUC 0.6. The failure is not a lack of
+capacity: the low-level cue is generator-dependent and partly removed by the
+benchmark preprocessing. The supervised baseline confirms the same gap,
+from 0.87 in-domain to 0.62--0.68 out-of-domain. Part B will test whether a
+frozen semantic backbone trained with heavy augmentation transfers better.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,5 @@
+model,description,params,size_mb,seen_generators,unseen_generator,seen_auc,seen_tpr5,unseen_auc,unseen_tpr5,best_epoch,epochs_run,seconds
+tiny_cnn,"3 conv blocks, 16-32-64 channels",23873,0.1,"adm, biggan, glide, stable_diffusion, vqdm",midjourney,0.8563,0.3987,0.6848,0.06,20,25,65.0
+small_cnn,"4 conv blocks, 32-64-128-128 channels",241665,0.97,"adm, biggan, glide, stable_diffusion, vqdm",midjourney,0.8687,0.5267,0.6684,0.0267,7,12,40.6
+wide_cnn,"4 conv blocks, 64-128-256-256 channels",962561,3.85,"adm, biggan, glide, stable_diffusion, vqdm",midjourney,0.8687,0.5227,0.6158,0.04,12,17,102.7
+pixel_mlp,"MLP on raw pixels, 2 x 256 hidden units",12649217,50.6,"adm, biggan, glide, stable_diffusion, vqdm",midjourney,0.5414,0.08,0.5186,0.0733,3,8,13.4

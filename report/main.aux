@@ -1,0 +1,36 @@
+\relax 
+\citation{wang2020cnn}
+\citation{ojha2023towards}
+\citation{zhu2023genimage}
+\@writefile{toc}{\contentsline {section}{\numberline {I}Introduction}{1}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {II}Data and Protocol}{1}{}\protected@file@percent }
+\newlabel{sec:data}{{II}{1}{}{section.2}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {I}{\ignorespaces Baseline AUC. ``Train res'' means trained on resized images only (k=5); all other rows are trained on original images.}}{1}{}\protected@file@percent }
+\newlabel{tab:baseline}{{I}{1}{}{table.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {III}Baseline: CNN from Scratch}{1}{}\protected@file@percent }
+\newlabel{sec:baseline}{{III}{1}{}{section.3}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces AUC as the number of training generators grows, for the baseline (top) and the auto-encoder (bottom). Columns are the two axes: seen and unseen generators. Dark bars are original test images, orange bars are resized ones. The baseline keeps a clear gap between the two axes; the auto-encoder is at chance on unseen generators and insensitive to resizing.}}{2}{}\protected@file@percent }
+\newlabel{fig:grid}{{1}{2}{}{figure.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {IV}Auto-Encoder with a Classification Head}{2}{}\protected@file@percent }
+\newlabel{sec:ae}{{IV}{2}{}{section.4}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {II}{\ignorespaces Auto-encoder AUC. ``Adapted'' is the resized test image passed through the latent adapter.}}{2}{}\protected@file@percent }
+\newlabel{tab:ae}{{II}{2}{}{table.2}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {V}Strategy 1: Anomaly Detection (Placeholder)}{2}{}\protected@file@percent }
+\newlabel{sec:anomaly}{{V}{2}{}{section.5}{}}
+\citation{radford2021clip}
+\citation{oquab2024dinov2}
+\bibstyle{IEEEtran}
+\bibdata{references}
+\bibcite{wang2020cnn}{1}
+\bibcite{ojha2023towards}{2}
+\bibcite{zhu2023genimage}{3}
+\bibcite{radford2021clip}{4}
+\bibcite{oquab2024dinov2}{5}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Five generators, seen and unseen. The left group is the baseline: original training and test, then resized test, then training on resized images. The right group is the auto-encoder: original, resized, and adapted latents. Training on resized images is the only remedy that works; the latent adapter has no effect because the auto-encoder is already resizing-invariant.}}{3}{}\protected@file@percent }
+\newlabel{fig:resizing}{{2}{3}{}{figure.2}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {VI}Strategy 2: Frozen Foundation Model (Placeholder)}{3}{}\protected@file@percent }
+\newlabel{sec:foundation}{{VI}{3}{}{section.6}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {VII}Discussion and Limitations}{3}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {VIII}Conclusion}{3}{}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{References}{3}{}\protected@file@percent }
+\gdef \@abspage@last{3}
