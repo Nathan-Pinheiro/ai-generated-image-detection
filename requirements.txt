@@ -1,8 +1,13 @@
 torch
+torchvision
 numpy
+scipy
 pandas
 scikit-learn
 matplotlib
 pillow
 pyarrow
 huggingface_hub
+timm
+transformers
+diffusers

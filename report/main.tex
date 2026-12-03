@@ -25,12 +25,19 @@ generators under two separate axes: an \emph{unseen generator} and a
 seen generators, 0.57--0.69 on unseen ones, and only 0.53 on unseen images
 after a $2\times$ downscale. Training on resized images recovers the resized
 case (0.64 unseen) but not the original one. A compact auto-encoder with a
-128-dimensional latent and a logistic head does much worse: 0.57--0.63 on
-seen generators and chance on unseen ones, and its latent is already almost
-invariant to resizing, so an adapter brings nothing. The two axes thus behave
-alike: the cue that separates real from fake is low-level and fragile, and a
-bottleneck that removes it makes the detector useless. Anomaly detection and
-a frozen foundation model are left as placeholders for ongoing work.
+global 128-dimensional latent is much worse (0.57--0.63 seen, chance unseen):
+the bottleneck discards the cue and is already resize-invariant. Replacing it
+by the baseline's spatial feature map and training a same-width head jointly
+with reconstruction restores the signal to 0.79--0.89 on seen and 0.58--0.61
+on unseen generators, while resized AUC stays at 0.73--0.80 seen and
+0.53--0.58 unseen. A one-class variant
+trained on real images only is also at chance averaged over folds, but its
+per-generator AUC ranges from 0.32 to 0.69 and is essentially unchanged by
+resizing: it measures a generator statistic, not a real/fake boundary. A
+supervised forest on the same features reaches 0.66 in-domain at one generator
+but 0.49--0.50 on unseen generators, so supervision exploits them only where
+the generator is known. Frozen foundation and generator-invariance are
+placeholders.
 \end{abstract}
 
 \section{Introduction}
@@ -40,16 +47,19 @@ out-of-domain, which we frame as domain adaptation: seen generators form the
 source domain, unseen generators or degraded images the target domain. The
 question is not only how large the drop is, but which factor causes it.
 
-We compare four detectors under one protocol. The baseline is a small CNN
+We compare five detectors under one protocol. The baseline is a small CNN
 trained from scratch on real and fake images. Strategy~1 replaces the
-supervised objective with one-class classification on real photographs only.
-Strategy~2 freezes a large vision backbone and trains a light head with
-aggressive augmentation. In addition, we test an auto-encoder whose compact
-latent feeds a classification head, with a small adapter that maps the latent
-of a resized image back to the latent of the original. This report contains
-the full results of the baseline (Section~\ref{sec:baseline}) and of the
-auto-encoder (Section~\ref{sec:ae}); the two other strategies are described as
-placeholders in Sections~\ref{sec:anomaly} and~\ref{sec:foundation}.
+supervised objective with one-class classification on real photographs only,
+and a supervised forest on its anomaly features serves as an ablation.
+Strategy~2 studies an auto-encoder, first with a diagnostic compact latent and
+then with a baseline-sized fix. Strategy~3 freezes a large vision
+backbone and trains a light head with aggressive augmentation. Strategy~4
+learns a representation that is explicitly discouraged from encoding generator
+identity. This report contains
+the full results of the baseline (Section~\ref{sec:baseline}), of the
+auto-encoder (Section~\ref{sec:ae}) and of the one-class detector
+(Section~\ref{sec:anomaly}); the frozen foundation model is described as a
+placeholder in Section~\ref{sec:foundation}.
 
 \section{Data and Protocol}
 \label{sec:data}
@@ -122,39 +132,50 @@ whatever low-level statistics its training distribution contains.
 \centering
 \includegraphics[width=0.92\linewidth]{figures/grid.png}
 \caption{AUC as the number of training generators grows, for the baseline
-(top) and the auto-encoder (bottom). Columns are the two axes: seen and unseen
-generators. Dark bars are original test images, orange bars are resized ones.
-The baseline keeps a clear gap between the two axes; the auto-encoder is at
-chance on unseen generators and insensitive to resizing.}
+(top) and the improved auto-encoder (bottom). Columns are the two axes: seen
+and unseen generators. Dark bars are original test images, orange bars are
+resized ones. The improved auto-encoder follows the baseline on both axes: it
+keeps the unseen drop and, unlike the old compact version, does not collapse
+to chance.}
 \label{fig:grid}
 \end{figure*}
 
 \section{Auto-Encoder with a Classification Head}
 \label{sec:ae}
-The second detector replaces pixels with a learned code. A convolutional
-auto-encoder encodes a $128\times128$ image into a 128-dimensional latent
-(four stride-2 blocks, then a linear layer) and reconstructs it with four
-transposed convolutions. It is trained on the training generators with mean
-squared error and a small L1 penalty on the latent, for 12 epochs. A logistic
-regression then predicts real vs fake from the latent. A second head is fitted
-on the latent of resized training images. Finally, a small MLP adapter
-($128\to256\to128$) learns to map a resized latent to the original latent, and
-the head is refitted on adapted latents.
+The second detector replaces pixels with a learned code. The first version is
+deliberately compact: four stride-2 blocks produce an $8\times8\times256$ map,
+a linear layer squeezes it to 128 dimensions, and four transposed convolutions
+reconstruct the image. It is trained with mean squared error and a small L1
+penalty, then a logistic head predicts real vs fake from the latent; a second
+head is fitted on resized images and an MLP adapter ($128\to256\to128$) maps
+resized latents back to original ones. This version keeps some signal on seen
+generators (0.57--0.63) but is at chance on unseen ones and identical for
+original and resized inputs, so the adapter does nothing. The global
+bottleneck removes the high-frequency cue, and reconstruction is already
+invariant to a $2\times$ downscale.
+
+We keep the auto-encoder shape and remove the global bottleneck. The encoder
+is the baseline four-block trunk, giving an $8\times8\times128$ map (241k
+parameters); a light decoder (173k) reconstructs the image, and a linear head
+reads the pooled 128-d feature. The head is trained jointly with the
+reconstruction loss, $\mathrm{BCE}+\mathrm{MSE}$, on a mixture of original and
+resized training images. Reconstruction preserves resizing robustness and the
+supervised term preserves the cue that reconstruction alone discards. With
+415k parameters the model sits between the baseline (242k) and the old
+auto-encoder (5.3M); the head still sees the same 128-d width as the baseline.
 
 Table~\ref{tab:ae} and Fig.~\ref{fig:grid} (bottom) show the outcome. The
-auto-encoder retains some signal on seen generators (0.57--0.63) but none on
-unseen ones: AUC is 0.49--0.50 at every value of $k$, i.e.\ chance. The
-resized column is almost identical to the original one, and the adapter
-changes nothing (0.50 unseen, 0.57 seen at $k=5$). Its reconstructions only
-recover coarse shapes, which explains both facts: the bottleneck discards the
-high-frequency detail that carries the fake signal, and it makes the code
-nearly invariant to a $2\times$ downscale, so there is nothing left for the
-adapter to repair.
+improved model reaches 0.79--0.89 on seen and 0.58--0.61 on unseen original
+images. On resized inputs it reaches 0.73--0.80 seen and 0.53--0.58 unseen,
+i.e.\ it beats the baseline by 0.01--0.13 in the resized cells while staying
+within 0.09 of it in the original unseen cell. The last row of the table
+recalls the old compact model: the gain comes from the spatial latent and the
+joint objective, not from extra capacity, since the old model was larger.
 
 \begin{table}[t]
 \centering
-\caption{Auto-encoder AUC. ``Adapted'' is the resized test image passed
-through the latent adapter.}
+\caption{Auto-encoder AUC. The last row is the old compact 128-d version at
+$k=5$; the other rows are the baseline-sized joint model.}
 \label{tab:ae}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
@@ -164,69 +185,154 @@ through the latent adapter.}
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}
 Training & orig & resized & orig & resized \\
 \midrule
-1 generator  & 0.63 & 0.63 & 0.49 & 0.50 \\
-3 generators & 0.60 & 0.60 & 0.50 & 0.50 \\
-5 generators & 0.57 & 0.57 & 0.50 & 0.50 \\
-5, adapted   & 0.57 & 0.57 & 0.50 & 0.50 \\
+1 generator  & 0.89 & 0.80 & 0.58 & 0.53 \\
+3 generators & 0.85 & 0.75 & 0.59 & 0.58 \\
+5 generators & 0.79 & 0.73 & 0.61 & 0.57 \\
+5, old compact & 0.57 & 0.57 & 0.50 & 0.50 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The contrast with the baseline is the main result of this section. A detector
-trained directly on pixels keeps a usable in-domain signal and a partial
-transfer, whereas the compact latent loses both. This is not a failure of the
-auto-encoder as a model, but evidence about the cue: real vs fake is decided
-by details that a reconstruction objective considers unimportant. It also
-unifies the two axes, since resizing removes the same kind of detail that the
-bottleneck removes.
+The contrast is now informative. The cue is not invisible to an auto-encoder;
+it is invisible to a global reconstruction bottleneck. Once the code keeps a
+spatial map and the head is trained on it, the auto-encoder tracks the baseline
+and handles resizing better. The old failure therefore isolates the cause: a
+compact reconstruction objective removes exactly the detail that a $2\times$
+downscale also removes.
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.92\linewidth]{figures/resizing.png}
-\caption{Five generators, seen and unseen. The left group is the baseline:
-original training and test, then resized test, then training on resized
-images. The right group is the auto-encoder: original, resized, and adapted
-latents. Training on resized images is the only remedy that works; the latent
-adapter has no effect because the auto-encoder is already resizing-invariant.}
-\label{fig:resizing}
-\end{figure*}
 
-\section{Strategy 1: Anomaly Detection (Placeholder)}
+\section{Strategy 1: One-Class Detection on Real Images}
 \label{sec:anomaly}
 The first strategy fits a model on \emph{real images only} and treats
 generated images as out-of-distribution, which removes the dependency on the
-training generators. Earlier attempts are archived in \texttt{history/}:
-global and patch auto-encoders, density models in a learned feature space,
-twelve classical one-class methods, a supervised forest on detector scores,
-and an HTM surprise model. They are numerous and their results are unstable,
-so they are summarised rather than rerun here. The recurring observation is
-that real-only anomaly detection saturates near AUC 0.6 on this benchmark and
-that the sign of the anomaly depends on the generator. A clean re-run under
-the protocol of Section~\ref{sec:data} is left for the next iteration.
+training generators. We train the old compact auto-encoder of
+Section~\ref{sec:ae} on the real training images only, then score each test
+image by the Mahalanobis
+distance of its latent to the real latent Gaussian (shrunk covariance);
+reconstruction error and a kNN distance give the same picture, and the score
+direction is fixed before looking at test labels. We then ask whether
+supervision can combine these anomaly features, and add a random forest
+trained on real and fake images of the training generators. This is no longer
+one-class, so it is reported separately.
 
-\emph{Status: placeholder; numbers to be consolidated.}
+\begin{table}[t]
+\centering
+\caption{Five training generators, AUC. The forest is supervised and takes the
+anomaly features of the one-class detector as input.}
+\label{tab:anomaly}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Seen} & \multicolumn{2}{c}{Unseen} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Method & orig & resized & orig & resized \\
+\midrule
+Baseline CNN & 0.83 & 0.60 & 0.69 & 0.53 \\
+One-class (Mahalanobis) & 0.51 & 0.51 & 0.51 & 0.51 \\
+Forest on anomaly features & 0.55 & 0.54 & 0.49 & 0.50 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
-\section{Strategy 2: Frozen Foundation Model (Placeholder)}
+Table~\ref{tab:anomaly} places the one-class detector next to the baseline.
+Averaged over folds it is at chance: every cell is 0.51, TPR@5\% is around
+0.09, and neither the number of training generators nor resizing moves it.
+Reconstruction error is slightly higher on resized images (0.54 unseen) but
+remains unusable, and kNN is exactly 0.50.
+
+Fig.~\ref{fig:anomaly} shows why the average is flat. The score depends almost
+entirely on the generator: GLIDE and Midjourney reach 0.68--0.69, while VQDM
+falls to 0.32, below chance. The same generator gets the same AUC whether it
+was seen during training or held out, and whether the image is original or
+resized. The latent density therefore measures a generator-specific image
+statistic, not a real/fake boundary. For VQDM, fake images lie closer to the
+real manifold than real photographs do, so the sign of the anomaly reverses.
+
+\textbf{Supervised combiner.} The forest sees eleven per-image features:
+Mahalanobis, kNN, global reconstruction error, four quadrant errors, three
+channel errors and the latent norm. It reaches 0.66 on seen generators at
+$k=1$ but 0.50 on unseen ones; at $k=3$ the values are 0.60 and 0.47, at
+$k=5$ 0.55 and 0.49. Its advantage over the one-class score exists only
+in-domain and shrinks as more generators are added. Per generator at $k=5$,
+unseen AUC is 0.59 on GLIDE but 0.35 on Stable Diffusion: the forest learns a
+threshold whose sign depends on the generator, as the one-class score does.
+Feature importance confirms this: kNN distance (0.20), Mahalanobis (0.15) and
+latent norm (0.10) carry most of the signal, while reconstruction errors stay
+near 0.07. Supervision extracts a real but generator-specific difference; it
+does not create a transferable real/fake feature.
+
+This is the central lesson of Strategy~1. Removing fake labels also removes
+the only signal that says which side is fake, and supervision on anomaly
+features recovers it only for generators it has seen. What remains is a
+generator statistic. Resizing is harmless because that statistic is coarse and
+survives the $2\times$ downscale; robustness without discrimination is not
+useful. The one-class models archived in \texttt{history/} reached the same
+conclusion.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/anomaly.png}
+\caption{One-class Mahalanobis at five generators, per generator. Left: each
+generator when it belongs to the training set. Right: each generator when it
+is held out. Original and resized bars almost coincide, and seen and unseen
+values are nearly identical: the score depends on the generator, not on the
+training set or on resizing.}
+\label{fig:anomaly}
+\end{figure*}
+
+\section{Strategy 3: Frozen Foundation Model (Placeholder)}
 \label{sec:foundation}
-The second strategy freezes a foundation backbone (CLIP \cite{radford2021clip}
+This strategy freezes a foundation backbone (CLIP \cite{radford2021clip}
 or DINOv2 \cite{oquab2024dinov2}) and trains only a light head on real and
 fake images of the five seen generators. Aggressive augmentation (JPEG
 compression, blur, resizing) is applied during head training to destroy
 high-frequency shortcuts and push the model towards semantic inconsistencies.
-Evaluation follows Section~\ref{sec:data}, with the same two axes. This part
-is led by the second author.
+Evaluation follows Section~\ref{sec:data}, with the same two axes.
 
 \emph{Status: placeholder; experiments in progress.}
 
+\section{Strategy 4: Generator-Invariant Representation (Placeholder)}
+\label{sec:invariance}
+The score mostly identifies the generator. A second head would predict the
+generator from the same features, with a gradient-reversal layer; an IRM-style
+penalty is the alternative. Evaluation uses the same folds and two axes, plus a
+generator-probe accuracy. \emph{Status: placeholder.}
+
 \section{Discussion and Limitations}
-The two completed detectors tell one story. The baseline shows that a
+\textbf{Improvements tested.} We compared every proposed variant per fold
+against the existing run and promoted only when no cell lost more than 0.01
+AUC. The baseline's flip TTA, mixed original+resized training and JPEG/blur
+augmentation do not meet that rule; mixed/augmented training improves the
+resized cells but hurts originals. For the auto-encoder, the global 128-d
+bottleneck is replaced by the baseline-sized spatial latent trained jointly
+with reconstruction; extra photometric augmentation is kept only as an
+ablation because it trades original accuracy for resized robustness. For
+Strategy~1, Mahalanobis on a
+concatenated VAE/NPR/spectral feature set is promoted, as is the SD-VAE
+reconstruction score in its correct direction; CLIP one-class is not, DINOv2
+one-class is only non-inferior.
+Supervised forests on CLIP, DINOv2 or ResNet-18 features are promoted over
+the existing forest; the 11-feature forest on improved anomaly features is not.
+Frozen CLIP linear probes are also non-degrading vs baseline and are kept as
+Strategy~3 evidence; the placeholder notebook is unchanged.
+Per-cell paired deltas are in \texttt{report/improvements/}.
+
+The three completed detectors tell one story. The baseline shows that a
 supervised CNN finds a real cue, that more generators improve transfer
 (0.57$\to$0.69), and that a $2\times$ downscale destroys about as much
-performance as an unseen generator. The auto-encoder shows that compressing
-the image into a 128-dimensional code removes the cue entirely, and that the
-resulting code is already insensitive to resizing. Both point to a low-level,
-fragile signal rather than to semantics, which is exactly the failure mode the
-project set out to study.
+performance as an unseen generator. The auto-encoder shows that a global
+128-d code removes the cue entirely and is already insensitive to resizing;
+keeping a spatial map and training the head jointly restores the signal, so
+the failure was the bottleneck and the reconstruction-only objective, not the
+auto-encoder idea. The one-class detector
+shows that a real-only density is at chance on average and that its sign
+depends on the generator: it captures a statistic that survives resizing but
+does not separate real from fake. The supervised forest confirms it from the
+other side: 0.66 in-domain at one generator falls to 0.55 at five, while
+unseen stays at 0.49--0.50, with distance features carrying the signal. The common thread is that
+the useful cue is low-level, generator-specific and fragile; neither
+compressing the image nor removing the fake labels preserves it.
 
 Several limitations qualify this. The GenImage reals are ImageNet
 photographs, and no model here is pretrained on them, but the benchmark
@@ -234,19 +340,22 @@ remains easier than social-media images. Only resizing is tested, not JPEG
 compression or blur. Early stopping uses in-domain test AUC, which inflates
 seen numbers. With 150 real and 150 fake test images per cell, the confidence
 interval on AUC is roughly $\pm0.05$, so small differences should not be
-ranked. Finally, the auto-encoder capacity is a design choice: a larger latent
-might retain more signal, which is why the negative result is stated for this
-compact model and not for auto-encoders in general.
+ranked. The one-class covariance is estimated from 400 real images per
+generator at $k=1$, which is why shrinkage is used. Finally, the improved
+auto-encoder adds a reconstruction term whose weight was not tuned; the
+mix/no-mix ablation is reported, but the exact contribution of the
+reconstruction loss remains open.
 
 \section{Conclusion}
 Under one protocol with two axes, a from-scratch CNN reaches AUC 0.83--0.87 on
-seen generators, 0.57--0.69 on unseen ones, and 0.53 on resized unseen
-images. Training on resized images fixes the resized case (0.64) but not the
-original one. A compact auto-encoder with a classification head stays at
-chance on unseen generators and is unaffected by resizing, because its latent
-discards the low-level cue. The next steps are the anomaly-detection strategy
-and the frozen foundation model, which will test whether a semantic
-representation transfers where pixels and compact codes do not.
+seen generators, 0.57--0.69 on unseen ones, and 0.53 on resized unseen images;
+mixed/augmented training trades original accuracy for resized robustness but
+is not kept. A global auto-encoder bottleneck loses the cue; a baseline-sized
+spatial auto-encoder trained jointly with reconstruction recovers 0.79--0.89
+seen and 0.58--0.61 unseen, while staying stronger than the baseline on
+resized inputs. One-class scores measure a generator statistic, improved only
+by richer features. Strategies~3 and 4 remain placeholders; frozen foundation
+models are the next test.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

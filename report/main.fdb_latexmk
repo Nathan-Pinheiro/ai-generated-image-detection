@@ -1,13 +1,13 @@
 # Fdb version 4
-["bibtex main"] 1796228789.38154 "main.aux" "main.bbl" "main" 1796228825.32572 0
+["bibtex main"] 1796317650.12203 "main.aux" "main.bbl" "main" 1796317655.55316 0
   "./references.bib" 1796219528 2150 3901bba017ad0a8982b414307a6dcf9b ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/bibtex/bst/ieeetran/IEEEtran.bst" 1440622569 57748 7c8250ecf02814ce6ddc0cdbb63df1dd ""
-  "main.aux" 1796228824 3110 7cda7f75a3b40be7d97bf5f616491649 "pdflatex"
+  "main.aux" 1796317653 3602 409461a8bc3484f00fe45859b855bf8f "pdflatex"
   (generated)
   "main.bbl"
   "main.blg"
   (rewritten before read)
-["pdflatex"] 1796228823.53058 "c:/Users/barcl/Work/Porto/RNAP/project/report/main.tex" "main.pdf" "main" 1796228825.32687 0
+["pdflatex"] 1796317651.02525 "main.tex" "main.pdf" "main" 1796317655.55529 0
   "C:/Users/barcl/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map" 1796222831 82507 a9eef8696c92627b87e9975edea03b2a ""
   "C:/Users/barcl/AppData/Local/MiKTeX/miktex/data/le/pdftex/pdflatex.fmt" 1796131435 13407174 62a2b45e963d94d93ef458b630d28f5d ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/base/8r.enc" 1458473887 4993 80dc9bab7f31fb78a000ccfed0e27cab ""
@@ -41,8 +41,10 @@
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/tfm/public/cm/cmsy8.tfm" 1136765053 1120 8b7d695260f3cff42e636090a8002094 ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/tfm/public/cm/cmsy9.tfm" 1136765053 1116 25a7bf822c58caf309a702ef79f4afbb ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmmi10.pfb" 1247596667 36299 5f9df58c2139e7edcf37c8fca4bd384d ""
+  "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmmi8.pfb" 1247596666 35469 dcf3a5f2fc1862f5952e3ee5eb1d98c4 ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr10.pfb" 1247596667 35752 024fb6c41858982481f6968b5fc26508 ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr7.pfb" 1247596667 32762 7fee39e011c23b3589931effd97b9702 ""
+  "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr8.pfb" 1247596667 32726 39f0f9e62e84beb801509898a605dbd5 ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr9.pfb" 1247596666 33993 9b89b85fd2d9df0482bd47194d1d3bf3 ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy10.pfb" 1247596667 32569 5e5ddc8df908dea60932f3c484a54c0d ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy7.pfb" 1247596666 32716 08e384dc442464e7285e891af9f45947 ""
@@ -81,12 +83,11 @@
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/tex/latex/l3kernel/l3backend-pdftex.def" 1790000841 31824 60c8410f6fc024f189369cb45fa634af ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/tex/latex/psnfss/ot1pcr.fd" 1585253778 1025 1ed784d7bfe47179f3550d2303b073f8 ""
   "C:/Users/barcl/AppData/Local/Programs/MiKTeX/tex/latex/psnfss/ot1ptm.fd" 1585253778 1007 15056f4a61917ceed3a44e4ac11fcc52 ""
-  "c:/Users/barcl/Work/Porto/RNAP/project/report/main.tex" 1796228822 12579 fd54629ac3385ea02bfec1d57fe4056f ""
-  "figures/grid.png" 1796228692 93615 6f86a867dab12d68745ee74031a42482 ""
-  "figures/resizing.png" 1796228693 60916 d21b8c160ed0225cba11b845aac7038a ""
-  "main.aux" 1796228824 3110 7cda7f75a3b40be7d97bf5f616491649 "pdflatex"
-  "main.bbl" 1796228789 2279 96027991cc724878dfd8d9a81df78562 "bibtex main"
-  "main.tex" 1796228822 12579 fd54629ac3385ea02bfec1d57fe4056f ""
+  "figures/anomaly.png" 1796238664 94735 b55f9b489bcad068debb39e3d278ebb2 ""
+  "figures/grid.png" 1796317630 95823 a258b86954b21747b7f97c73c1fbf1ba ""
+  "main.aux" 1796317653 3602 409461a8bc3484f00fe45859b855bf8f "pdflatex"
+  "main.bbl" 1796317650 2279 96027991cc724878dfd8d9a81df78562 "bibtex main"
+  "main.tex" 1796317643 19159 c77b7f89ab55b6be4a56c9873a67408d ""
   (generated)
   "main.aux"
   "main.fls"
