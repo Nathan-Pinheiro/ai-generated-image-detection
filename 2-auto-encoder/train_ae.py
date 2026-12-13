@@ -9,6 +9,11 @@ wide   : unsupervised auto-encoder whose latent is the full 8x8x128 feature map
 joint  : baseline-sized convolutional encoder/decoder with a real/fake head,
          trained with BCE + reconstruction.  The reconstruction term keeps the
          resize robustness of an auto-encoder, the BCE keeps the fake cue.
+vit    : the same encoder/decoder/head recipe with a pure small ViT encoder
+         (patch 16, 64 tokens, width 96, depth 4, 520k parameters).
+vit_hybrid: baseline CNN trunk followed by two pre-norm transformer blocks
+         (128-d, 64 tokens, 688k parameters).  This is the transformer
+         comparison reported in the paper; it is not a new default.
 joint_ft: reconstruction pre-training followed by BCE fine-tuning (same net).
 
 All variants are evaluated on the same k=1/3/5 protocol and the four cells.
@@ -37,6 +42,7 @@ SIZE, SMALL, BATCH = 128, 64, 128
 EPOCHS = 20
 PATIENCE = 5
 LR = 1e-3
+VIT_DIM, VIT_DEPTH, VIT_HEADS, VIT_PATCH = 96, 4, 4, 16
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 torch.backends.cudnn.benchmark = True
 
@@ -145,6 +151,81 @@ class JointAE(nn.Module):
         return self.decoder(feat), self.head(feat.mean((2, 3))).squeeze(1)
 
 
+class ViTAE(nn.Module):
+    """Small ViT auto-encoder: 8x8 patch tokens, light decoder, linear head."""
+
+    def __init__(self, dim=VIT_DIM, depth=VIT_DEPTH, heads=VIT_HEADS, patch=VIT_PATCH):
+        super().__init__()
+        self.patch = nn.Conv2d(3, dim, kernel_size=patch, stride=patch)
+        self.grid = SIZE // patch
+        self.pos = nn.Parameter(torch.zeros(1, self.grid ** 2, dim))
+        layer = nn.TransformerEncoderLayer(
+            d_model=dim, nhead=heads, dim_feedforward=2 * dim, dropout=0.0,
+            activation="gelu", batch_first=True, norm_first=True,
+        )
+        self.blocks = nn.TransformerEncoder(layer, num_layers=depth, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(dim)
+        self.head = nn.Linear(dim, 1)
+        self.decoder = nn.Sequential(
+            nn.ConvTranspose2d(dim, 64, 4, 2, 1), nn.BatchNorm2d(64), nn.ReLU(),
+            nn.ConvTranspose2d(64, 32, 4, 2, 1), nn.BatchNorm2d(32), nn.ReLU(),
+            nn.ConvTranspose2d(32, 16, 4, 2, 1), nn.BatchNorm2d(16), nn.ReLU(),
+            nn.ConvTranspose2d(16, 3, 4, 2, 1), nn.Sigmoid(),
+        )
+        nn.init.trunc_normal_(self.pos, std=0.02)
+        nn.init.trunc_normal_(self.head.weight, std=0.01)
+        nn.init.zeros_(self.head.bias)
+
+    def encode(self, x):
+        tokens = self.patch(x).flatten(2).transpose(1, 2) + self.pos
+        return self.norm(self.blocks(tokens)).mean(1)
+
+    def forward(self, x):
+        b = x.shape[0]
+        tokens = self.patch(x).flatten(2).transpose(1, 2) + self.pos
+        tokens = self.norm(self.blocks(tokens))
+        recon = self.decoder(tokens.transpose(1, 2).reshape(b, -1, self.grid, self.grid))
+        return recon, self.head(tokens.mean(1)).squeeze(1)
+
+
+class HybridViTAE(nn.Module):
+    """CNN trunk followed by a two-block ViT, then decoder and head."""
+
+    def __init__(self, depth=2, heads=4):
+        super().__init__()
+        dim = 128
+        self.encoder = nn.Sequential(block(3, 32), block(32, 64), block(64, 128), block(128, 128))
+        self.pos = nn.Parameter(torch.zeros(1, 8 * 8, dim))
+        layer = nn.TransformerEncoderLayer(
+            d_model=dim, nhead=heads, dim_feedforward=2 * dim, dropout=0.0,
+            activation="gelu", batch_first=True, norm_first=True,
+        )
+        self.blocks = nn.TransformerEncoder(layer, num_layers=depth, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(dim)
+        self.head = nn.Linear(dim, 1)
+        self.decoder = nn.Sequential(
+            nn.ConvTranspose2d(dim, 64, 4, 2, 1), nn.BatchNorm2d(64), nn.ReLU(),
+            nn.ConvTranspose2d(64, 32, 4, 2, 1), nn.BatchNorm2d(32), nn.ReLU(),
+            nn.ConvTranspose2d(32, 16, 4, 2, 1), nn.BatchNorm2d(16), nn.ReLU(),
+            nn.ConvTranspose2d(16, 3, 4, 2, 1), nn.Sigmoid(),
+        )
+        nn.init.trunc_normal_(self.pos, std=0.02)
+        nn.init.trunc_normal_(self.head.weight, std=0.01)
+        nn.init.zeros_(self.head.bias)
+
+    def encode(self, x):
+        tokens = self.encoder(x).flatten(2).transpose(1, 2) + self.pos
+        return self.norm(self.blocks(tokens)).mean(1)
+
+    def forward(self, x):
+        feat = self.encoder(x)
+        b, c = feat.shape[0], feat.shape[1]
+        tokens = feat.flatten(2).transpose(1, 2) + self.pos
+        tokens = self.norm(self.blocks(tokens))
+        recon = self.decoder(tokens.transpose(1, 2).reshape(b, c, 8, 8))
+        return recon, self.head(tokens.mean(1)).squeeze(1)
+
+
 def params(model):
     return sum(p.numel() for p in model.parameters())
 
@@ -208,11 +289,15 @@ def fit_head(z, y):
     ).fit(z, y)
 
 
-def train_joint(generators, mix, augment, lambd=1.0, pretrain=0, seed=0):
+def train_joint(generators, mix, augment, lambd=1.0, pretrain=0, seed=0,
+                model_cls=JointAE, lr=LR, epochs=EPOCHS):
     xo, xr, y, loader = make_loader(generators, mix, augment)
     torch.manual_seed(seed)
-    model = JointAE().to(DEVICE)
-    opt = torch.optim.Adam(model.parameters(), lr=LR)
+    model = model_cls().to(DEVICE)
+    if model_cls is ViTAE:
+        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    else:
+        opt = torch.optim.Adam(model.parameters(), lr=lr)
     bce, mse = nn.BCEWithLogitsLoss(), nn.MSELoss()
 
     if pretrain:
@@ -225,8 +310,8 @@ def train_joint(generators, mix, augment, lambd=1.0, pretrain=0, seed=0):
                 loss.backward()
                 opt.step()
 
-    best_auc, best_state, wait = -1.0, None, 0
-    for epoch in range(EPOCHS):
+    best_auc, best_state, best_epoch, wait = -1.0, None, 0, 0
+    for epoch in range(epochs):
         model.train()
         total = 0.0
         for images, targets in loader:
@@ -239,16 +324,17 @@ def train_joint(generators, mix, augment, lambd=1.0, pretrain=0, seed=0):
             total += loss.item() * len(images)
         auc = seen_auc(model, generators, True)
         if auc > best_auc:
-            best_auc, wait = auc, 0
+            best_auc, best_epoch, wait = auc, epoch + 1, 0
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
         else:
             wait += 1
             if wait >= PATIENCE:
                 break
         if (epoch + 1) % 5 == 0:
-            print(f"    joint epoch {epoch + 1:02d} loss {total / len(xo):.4f} seen {auc:.3f}", flush=True)
+            print(f"    {model_cls.__name__} epoch {epoch + 1:02d} loss {total / len(xo):.4f}"
+                  f" seen {auc:.3f}", flush=True)
     model.load_state_dict(best_state)
-    return model, None
+    return model, best_epoch
 
 
 def folds(k):
@@ -264,7 +350,7 @@ def tpr_at_5(labels, values):
     return tpr[np.searchsorted(fpr, 0.05, side="right") - 1]
 
 
-def run(variant, ks, mix, augment, lambd, pretrain):
+def run(variant, ks, mix, augment, lambd, pretrain, lr=LR, epochs=EPOCHS):
     rows = []
     for k in ks:
         for fold, train_generators in enumerate(folds(k)):
@@ -272,8 +358,13 @@ def run(variant, ks, mix, augment, lambd, pretrain):
             started = time.time()
             if variant == "wide":
                 model, head = train_wide(train_generators, mix, augment)
+                best_epoch = EPOCHS
             else:
-                model, _ = train_joint(train_generators, mix, augment, lambd, pretrain)
+                model_cls = {"vit": ViTAE, "vit_hybrid": HybridViTAE}.get(variant, JointAE)
+                model, best_epoch = train_joint(
+                    train_generators, mix, augment, lambd, pretrain,
+                    model_cls=model_cls, lr=lr, epochs=epochs,
+                )
                 head = None
 
             joint = variant != "wide"
@@ -290,6 +381,7 @@ def run(variant, ks, mix, augment, lambd, pretrain):
                             "auc": roc_auc_score(labels, values),
                             "tpr5": tpr_at_5(labels, values),
                             "seconds": time.time() - started,
+                            "best_epoch": best_epoch,
                             "params": params(model),
                         })
             unseen_auc = np.mean([
@@ -310,13 +402,17 @@ def main():
     ap.add_argument("--augment", action="store_true")
     ap.add_argument("--lambd", type=float, default=1.0)
     ap.add_argument("--pretrain", type=int, default=0)
+    ap.add_argument("--lr", type=float, default=LR)
+    ap.add_argument("--epochs", type=int, default=EPOCHS)
     ap.add_argument("--out", default="improvements_ae_arch_run.csv")
     args = ap.parse_args()
 
-    print("params wide", params(WideAE()), "joint", params(JointAE()), flush=True)
+    print("params wide", params(WideAE()), "joint", params(JointAE()),
+          "vit", params(ViTAE()), "vit_hybrid", params(HybridViTAE()), flush=True)
     frames = []
     for variant in args.variants:
-        frames.append(run(variant, args.ks, args.mix, args.augment, args.lambd, args.pretrain))
+        frames.append(run(variant, args.ks, args.mix, args.augment,
+                          args.lambd, args.pretrain, args.lr, args.epochs))
     result = pd.concat(frames, ignore_index=True)
     path = OUT / args.out
     result.to_csv(path, index=False)
