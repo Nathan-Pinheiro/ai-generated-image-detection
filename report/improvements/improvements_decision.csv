@@ -10,7 +10,7 @@ autoencoder,ae_joint_mix,ae_resized,0.1143534979423868,0.0377585185185185,1,unse
 autoencoder,ae_aug,ae,0.0053776131687242,-0.0064790123456789,3,seen/original,True
 autoencoder,ae_aug_resized,ae_resized,0.0051597530864197,-0.0056962962962962,3,unseen/resized,True
 autoencoder,ae_aug_adapted,ae_adapted,0.0026105349794238,-0.014037037037037,3,unseen/resized,False
-autoencoder_vit,vit_hybrid,ae_joint_mix,-0.010340534979423869,-0.02309481481481484,1,unseen/original,False
+autoencoder_vit,vit_hybrid,ae_joint_mix,-0.0103405349794238,-0.0230948148148148,1,unseen/original,False
 baseline,mixed,baseline,0.0297940534979423,-0.0442296296296296,5,seen/original,False
 baseline,aug,baseline,0.0198501028806584,-0.0650874074074074,5,seen/original,False
 baseline,tta,baseline,-0.0067038477366255,-0.0450148148148147,5,unseen/resized,False
@@ -30,3 +30,4 @@ vae_scalar,vae_neg,recon,0.1308183127572016,0.0928,5,unseen/resized,True
 vae_scalar,vae_pos,recon,-0.1966261316872427,-0.2247111111111111,1,seen/original,False
 vae_scalar_maha,vae_neg,maha,0.1546165020576132,0.1251185185185185,1,seen/resized,True
 vae_scalar_maha,vae_pos,maha,-0.1728279423868312,-0.2025777777777777,1,seen/original,False
+autoencoder_frozen,ae_frozen,ae_joint_mix,-0.04019370370370371,-0.11508641975308641,3,seen/original,False

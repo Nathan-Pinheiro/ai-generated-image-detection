@@ -16,6 +16,7 @@ Rule: promote only if no cell is worse than -0.01 AUC across k=1/3/5 and the fou
 | autoencoder | ae_aug_resized | ae_resized | +0.005 | -0.006 (3/unseen/resized) | yes |
 | autoencoder | ae_aug_adapted | ae_adapted | +0.003 | -0.014 (3/unseen/resized) | no |
 | autoencoder_vit | vit_hybrid | ae_joint_mix | -0.010 | -0.023 (1/unseen/original) | no |
+| autoencoder_frozen | ae_frozen | ae_joint_mix | -0.040 | -0.115 (3/seen/original) | no |
 | baseline | mixed | baseline | +0.030 | -0.044 (5/seen/original) | no |
 | baseline | aug | baseline | +0.020 | -0.065 (5/seen/original) | no |
 | baseline | tta | baseline | -0.007 | -0.045 (5/unseen/resized) | no |
