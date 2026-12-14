@@ -15,10 +15,6 @@ vit_hybrid: baseline CNN trunk followed by two pre-norm transformer blocks
          (128-d, 64 tokens, 688k parameters).  This is the transformer
          comparison reported in the paper; it is not a new default.
 joint_ft: reconstruction pre-training followed by BCE fine-tuning (same net).
-frozen : reconstruction-only auto-encoder (same encoder/decoder as joint),
-         then the encoder is frozen and a linear head is fitted on the pooled
-         features.  Tests whether a frozen reconstruction code transfers
-         better to unseen generators and resized images than joint training.
 
 All variants are evaluated on the same k=1/3/5 protocol and the four cells.
 """
@@ -293,37 +289,6 @@ def fit_head(z, y):
     ).fit(z, y)
 
 
-def train_frozen(generators, mix, augment, seed=0):
-    """Reconstruction-only AE, frozen encoder, linear probe on pooled features."""
-    xo, xr, y, loader = make_loader(generators, mix, augment)
-    torch.manual_seed(seed)
-    model = JointAE().to(DEVICE)
-    opt = torch.optim.Adam(model.parameters(), lr=LR)
-    loss_fn = nn.MSELoss()
-    for epoch in range(EPOCHS):
-        model.train()
-        total = 0.0
-        for images, _ in loader:
-            images = images.to(DEVICE)
-            recon, _ = model(images)
-            loss = loss_fn(recon, images)
-            opt.zero_grad()
-            loss.backward()
-            opt.step()
-            total += loss.item() * len(images)
-        if (epoch + 1) % max(1, EPOCHS // 4) == 0:
-            print(f"    frozen epoch {epoch + 1:02d} loss {total / len(xo):.4f}", flush=True)
-    for p in model.encoder.parameters():
-        p.requires_grad = False
-    model.eval()
-    z = score(model, xo, False)
-    labels = y
-    if mix:
-        z = np.concatenate([z, score(model, xr, False)])
-        labels = np.concatenate([y, y])
-    return model, fit_head(z, labels), EPOCHS
-
-
 def train_joint(generators, mix, augment, lambd=1.0, pretrain=0, seed=0,
                 model_cls=JointAE, lr=LR, epochs=EPOCHS):
     xo, xr, y, loader = make_loader(generators, mix, augment)
@@ -394,9 +359,6 @@ def run(variant, ks, mix, augment, lambd, pretrain, lr=LR, epochs=EPOCHS):
             if variant == "wide":
                 model, head = train_wide(train_generators, mix, augment)
                 best_epoch = EPOCHS
-            elif variant == "frozen":
-                model, head, best_epoch = train_frozen(generators=train_generators,
-                                                       mix=mix, augment=augment)
             else:
                 model_cls = {"vit": ViTAE, "vit_hybrid": HybridViTAE}.get(variant, JointAE)
                 model, best_epoch = train_joint(
@@ -405,8 +367,7 @@ def run(variant, ks, mix, augment, lambd, pretrain, lr=LR, epochs=EPOCHS):
                 )
                 head = None
 
-            joint = variant not in ("wide", "frozen")
-            nparams = params(model.encoder) + 129 if variant == "frozen" else params(model)
+            joint = variant != "wide"
             for split, generators in (("seen", train_generators), ("unseen", unseen)):
                 for g in generators:
                     labels = ARRAYS[g]["test"][0]
@@ -421,7 +382,7 @@ def run(variant, ks, mix, augment, lambd, pretrain, lr=LR, epochs=EPOCHS):
                             "tpr5": tpr_at_5(labels, values),
                             "seconds": time.time() - started,
                             "best_epoch": best_epoch,
-                            "params": nparams,
+                            "params": params(model),
                         })
             unseen_auc = np.mean([
                 r["auc"] for r in rows
@@ -447,7 +408,6 @@ def main():
     args = ap.parse_args()
 
     print("params wide", params(WideAE()), "joint", params(JointAE()),
-          "frozen", params(JointAE().encoder) + 129,
           "vit", params(ViTAE()), "vit_hybrid", params(HybridViTAE()), flush=True)
     frames = []
     for variant in args.variants:
