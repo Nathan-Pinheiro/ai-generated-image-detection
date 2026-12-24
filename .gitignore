@@ -1,5 +1,5 @@
 .venv/
 images/
-3-frozen-foundation-model/cache/
+src/3-frozen-foundation-model/cache/
 __pycache__/
 .ipynb_checkpoints/
