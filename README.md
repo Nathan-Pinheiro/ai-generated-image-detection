@@ -13,13 +13,17 @@ resized image**.
 | `0-baselines/` | done | Small CNN trained from scratch on real vs fake |
 | `1-anomaly-detection/` | done | One-class auto-encoder on real images only, Mahalanobis / kNN / reconstruction scores |
 | `2-auto-encoder/` | done | Auto-encoder + head: global 128-d latent, then baseline-sized spatial map trained jointly with reconstruction |
-| `3-frozen-foundation-model/` | placeholder | Frozen foundation backbone + light head (second author) |
+| `3-frozen-foundation-model/` | evaluated | Frozen pretrained CLIP and per-image pixel-learning features (`model.py`, `train.ipynb`, `results.ipynb`) |
 | `4-generator-invariance/` | placeholder | Representation trained to be uninformative about the generator |
 | `report/` | done | LaTeX paper (IEEEtran, 4 pages) |
 | `history/` | archive | Earlier experiments and the first report draft |
 
-Each numbered folder contains one notebook and, after execution, a `results.csv`
-and a `figures/` folder.
+Each numbered folder `0` to `3` contains `model.py` (model definitions),
+`train.ipynb` (data loading, training, evaluation and CSV export) and
+`results.ipynb` (tables and figures, reading only the saved CSV files). Each
+experiment folder keeps all its CSV files in `results/`. Running `train.ipynb`
+first generates the CSV files; `results.ipynb` raises an explicit error when
+they are missing.
 
 ## Protocol
 
@@ -76,28 +80,28 @@ Model sizes:
 | ViT-augmented auto-encoder | 688,212 |
 | One-class Gaussian head (128-d) | 8,384 |
 | Random forest (11 features) | 300 trees, non-parametric |
-| Frozen CLIP ViT-B/32 (placeholder) | 151M |
-| Frozen DINOv2 ViT-S/14 (placeholder) | 22M |
+| Per-image pixel predictor (`model.py`) | 313 |
+| Frozen CLIP image tower (`model.py`) | 87,849,216 |
 
 The supervised forest is an ablation on the same anomaly features, not a
 one-class method. It reaches 0.66 on seen generators at one generator, 0.60 at
 three and 0.55 at five, but stays near chance on unseen ones (0.50, 0.47,
 0.49): supervision exploits the features only where the generator is known.
 Its importance is carried by kNN distance (0.20), Mahalanobis (0.15) and latent
-norm (0.10); reconstruction errors stay near 0.07. `feature_importance.csv`
-holds the per-fold values.
+norm (0.10); reconstruction errors stay near 0.07.
+`1-anomaly-detection/results/feature_importance.csv` holds the per-fold values.
 
 ## Improvements tested
 
 All proposed variants were compared per fold (k = 1, 3, 5) on the same four
 cells as the originals. A variant is kept only if no cell loses more than
 0.01 AUC; otherwise it is kept only as a reported ablation, not as the default.
-Per-cell paired deltas are in `report/improvements/`; raw results are saved
-next to each experiment (`0-baselines/improvements_*.csv`,
-`1-anomaly-detection/improvements_features.csv`,
-`2-auto-encoder/improvements_ae_aug.csv`,
-`2-auto-encoder/improvements_ae_arch.csv`,
-`2-auto-encoder/improvements_ae_vit.csv`).
+Per-cell paired deltas are in `report/improvements/`; raw results are saved in
+each experiment's `results/` folder (`0-baselines/results/improvements_*.csv`,
+`1-anomaly-detection/results/improvements_features.csv`,
+`2-auto-encoder/results/improvements_ae_aug.csv`,
+`2-auto-encoder/results/improvements_ae_arch.csv`,
+`2-auto-encoder/results/improvements_ae_vit.csv`).
 
 | Experiment | Kept improvements | Rejected on at least one cell |
 |---|---|---|
@@ -109,25 +113,41 @@ next to each experiment (`0-baselines/improvements_*.csv`,
 
 ## Run
 
-```
-pip install -r requirements.txt
-python download_data.py
-jupyter nbconvert --to notebook --execute --inplace 0-baselines/baseline.ipynb
-jupyter nbconvert --to notebook --execute --inplace 1-anomaly-detection/anomaly.ipynb
-jupyter nbconvert --to notebook --execute --inplace 2-auto-encoder/autoencoder.ipynb
+This is a [uv](https://docs.astral.sh/uv/) project. With `uv` installed, create
+the environment and download the dataset:
+
+```bash
+uv sync
+uv run python download_data.py
 ```
 
-To retrain the auto-encoder variants:
+Train the detectors and write the result CSVs:
 
-```
-python 2-auto-encoder/train_ae.py --variants joint --ks 1 3 5 --mix --out improvements_ae_arch_mix.csv
-python 2-auto-encoder/train_ae.py --variants joint --ks 1 3 5 --mix --augment --out improvements_ae_arch_mixaug.csv
-python 2-auto-encoder/train_ae.py --variants vit_hybrid --ks 1 3 5 --mix --epochs 25 --out improvements_ae_vit.csv
+```bash
+uv run jupyter nbconvert --to notebook --execute --inplace 0-baselines/train.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace 1-anomaly-detection/train.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace 2-auto-encoder/train.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace 3-frozen-foundation-model/train.ipynb
 ```
 
-The committed `2-auto-encoder/improvements_ae_arch.csv` concatenates these two
-runs and labels them `ae_joint_mix` / `ae_joint_mixaug`; the notebook reads that
-file.
+Then regenerate the result notebooks (or open them interactively with
+`uv run jupyter lab`):
+
+```bash
+uv run jupyter nbconvert --to notebook --execute --inplace 0-baselines/results.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace 1-anomaly-detection/results.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace 2-auto-encoder/results.ipynb
+uv run jupyter nbconvert --to notebook --execute --inplace 3-frozen-foundation-model/results.ipynb
+```
+
+`2-auto-encoder/train.ipynb` trains the global-latent AE, the spatial joint AE
+(`ae_joint_mix` and `ae_joint_mixaug`), and the ViT-augmented AE (`vit_hybrid`),
+and writes `results/results.csv`, `results/improvements_ae_arch.csv` and
+`results/improvements_ae_vit.csv`. The result notebooks read the CSV files from
+the other folders where they compare against the baseline or joint AE, so run
+`0-baselines/train.ipynb` before the others.
 
 Notebooks resolve `images/` by walking up from their own folder, so they work
-from any subdirectory.
+from any subdirectory. The PyTorch CUDA 12.4 wheels are selected through
+`pyproject.toml` on Windows and Linux; on other platforms `uv lock` uses the
+default PyPI wheels.

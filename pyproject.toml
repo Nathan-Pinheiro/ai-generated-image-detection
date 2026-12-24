@@ -1,0 +1,44 @@
+[project]
+name = "ai-generated-image-detection"
+version = "0.1.0"
+description = "Detecting AI-generated images beyond the training generator on a fixed GenImage protocol"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "torch==2.6.0",
+    "torchvision==0.21.0",
+    "numpy>=2.0",
+    "scipy",
+    "pandas>=2.2",
+    "scikit-learn",
+    "matplotlib",
+    "pillow",
+    "pyarrow",
+    "huggingface-hub",
+    "timm",
+    "transformers",
+    "diffusers",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel",
+    "jupyterlab",
+    "nbconvert",
+]
+
+[tool.uv]
+package = false
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu124", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]
+torchvision = [
+    { index = "pytorch-cu124", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
+]

@@ -6,8 +6,8 @@ Tiny-GenImage (Zhu et al., GenImage). Research use only (CC BY-NC-SA 4.0).
 One 700 MB zip is downloaded once and cached; only the selected images are
 extracted. Usage:
 
-    python download_data.py
-    python download_data.py --generators biggan midjourney adm --train-per-class 300
+    uv run python download_data.py
+    uv run python download_data.py --generators biggan midjourney adm --train-per-class 300
 """
 
 from __future__ import annotations

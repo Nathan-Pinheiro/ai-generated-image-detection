@@ -58,6 +58,7 @@ from sklearn.preprocessing import StandardScaler
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "images"
 OUT = ROOT / "4-generator-invariance"
+RESULTS = OUT / "results"
 CLIP_CACHE = ROOT / "3-frozen-foundation-model" / "cache" / "clip_aug4.npz"
 GENERATORS = ["adm", "biggan", "glide", "midjourney", "stable_diffusion", "vqdm"]
 SIZE, SMALL, BATCH = 128, 64, 128
@@ -105,7 +106,7 @@ def load_images(limit):
 
 def load_clip(limit):
     """Same layout as load_images, from the notebook-3 feature cache."""
-    assert CLIP_CACHE.exists(), "run 3-frozen-foundation-model/train_foundation.py first"
+    assert CLIP_CACHE.exists(), f"legacy notebook-3 CLIP feature cache missing: {CLIP_CACHE}"
     data = np.load(CLIP_CACHE)
     x, y = {}, {}
     for g in GENERATORS:
@@ -349,7 +350,8 @@ def main():
     configs = ([] if args.no_ref else [("ref", 0.0)]) \
         + [("dann", lam) for lam in args.dann_lams] + [("mmd", lam) for lam in args.mmd_lams]
 
-    results_path, probes_path = OUT / f"results{args.tag}.csv", OUT / f"probes{args.tag}.csv"
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    results_path, probes_path = RESULTS / f"results{args.tag}.csv", RESULTS / f"probes{args.tag}.csv"
     rows, probe_rows = [], []
     if probes_path.exists() and results_path.exists():  # resume an interrupted run
         rows = pd.read_csv(results_path).to_dict("records")
