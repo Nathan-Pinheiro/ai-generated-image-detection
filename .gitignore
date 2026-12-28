@@ -2,5 +2,6 @@
 images/
 src/3-frozen-foundation-model/cache/
 src/4-generator-invariance/cache/
+src/5-tiny-networks/cache/
 __pycache__/
 .ipynb_checkpoints/
