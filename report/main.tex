@@ -4,6 +4,9 @@
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning}
+\usepackage[colorlinks=true, allcolors=blue!60!black]{hyperref}
 
 \begin{document}
 
@@ -17,582 +20,366 @@
 \maketitle
 
 \begin{abstract}
-Detectors of AI-generated images are accurate on the generators they are
-trained on and degrade elsewhere. We study this gap on six GenImage
-generators under two separate axes: an \emph{unseen generator} and a
-\emph{resized image}. A CNN trained from scratch (242k parameters) reaches AUC
-0.83--0.87 on seen generators, 0.57--0.69 on unseen ones, and only 0.53 on
-unseen images after a $2\times$ downscale. We compare it with five strategies.
-One-class detection on real images is at chance, because its score measures a
-generator statistic and not a real/fake boundary. An auto-encoder with a global
-latent loses the cue; a spatial version trained jointly with the classifier
-recovers it on seen generators (0.79--0.89) but reaches only 0.58--0.61 on
-unseen ones. A linear head on frozen CLIP features transfers best: 0.78 on
-unseen generators, but 0.65 after resizing. Removing generator information from
-the features does not improve transfer. Tiny networks fitted to each image reach
-0.71 on unseen generators, but their signal does not survive resizing (0.46).
-Training on resized images raises CLIP to 0.72--0.73 on resized unseen images
-and costs 0.05 or less on original ones. In our experiments, pretrained features
-and more training generators help with unseen generators, and resized training
-images help with resizing; no detector solves both problems.
+A detector of AI-generated images can learn the traces of the generators it was
+trained on instead of a general difference between real and fake. It then fails
+on a new generator, or when a resize erases those traces. We compare a small CNN
+with five alternatives, each built on a different idea about what should
+transfer: modelling only real images, forcing the features to reconstruct the
+image, reusing a frozen foundation model, hiding the generator identity from the
+features, and fitting a tiny network to every single image. Frozen CLIP features
+transfer best to unseen generators (AUC 0.78, against 0.69 for the CNN), and
+training on resized images protects against resizing. The other ideas
+fail in ways that show what the detectors look at: mostly fine pixel detail that
+depends on the generator and does not survive shrinking the image to half its size.
 \end{abstract}
 
-\section{Introduction}
-Detectors of AI-generated images exploit generator-specific artefacts
-\cite{wang2020cnn,ojha2023towards}. They work well in-domain and poorly
-out-of-domain, which we frame as domain adaptation: seen generators form the
-source domain, unseen generators or degraded images the target domain. The
-question is not only how large the drop is, but which factor causes it.
+\section{The Problem}
+\label{sec:problem}
 
-We compare a baseline and five strategies under one protocol. The baseline is a small CNN
-(242k parameters) trained from scratch on real and fake images. Strategy~1
-replaces the supervised objective with one-class classification on real
-photographs only (5.3M auto-encoder plus an 8.4k Gaussian), and a supervised
-forest (300 trees) on its anomaly features serves as an ablation. Strategy~2
-is the main comparison: an auto-encoder, first with a global 128-d latent
-(5.3M) and then with a spatial joint version (415k). Strategy~3 freezes a large
-pretrained image encoder (CLIP ViT-B/32, 87.8M) and trains only a linear head.
-Strategy~4 learns a representation that is explicitly discouraged from encoding
-generator identity. Strategy~5 fits a tiny network (313 parameters) to each image
-and classifies the image from the errors and weights of that network.
+Telling real photographs from generated images looks like ordinary binary
+classification, and a small CNN solves it well when training and test images
+come from the same generator. Fake images are not one class, though. Every
+generator leaves its own artefacts, and a classifier is free to use them as a
+shortcut \cite{wang2020cnn,ojha2023towards}. New generators appear
+constantly, so a useful detector must recognise images from models it has never
+seen.
 
-The report presents the baseline (Section~\ref{sec:baseline}), the brief one-class
-test (Section~\ref{sec:anomaly}), the auto-encoder comparison
-(Section~\ref{sec:ae}), the frozen foundation model
-(Section~\ref{sec:foundation}), the generator-invariant representation
-(Section~\ref{sec:invariance}) and the tiny networks (Section~\ref{sec:tiny}).
+We treat this as domain adaptation with two separate shifts. In the first, the
+fakes come from a generator absent from training: the label keeps its meaning,
+but the evidence for it changes. In the second, the image is shrunk to half its size and enlarged again, as often happens to images shared online. The content
+is the same to a human, but fine pixel detail is lost.
 
-\section{Data and Protocol}
-\label{sec:data}
-GenImage \cite{zhu2023genimage} pairs real ImageNet photographs with generated
-images sharing the same 1000 classes. We use six generators: ADM, BigGAN,
-GLIDE, Midjourney, Stable Diffusion (SD) and VQDM, with 400 training and 150
-test images per class per generator. Images are $224\times224$ and models see
-$128\times128$ inputs.
+We care less about which detector scores highest than about what each one learns
+and why it stops working. We therefore chose five strategies that make different
+assumptions about what transfers (Fig.~\ref*{fig:arch}), so that a failure tells
+us which assumption was wrong.
 
-Every experiment is evaluated on two independent axes:
-(i)~\textbf{seen vs unseen generator}, with cross-validation over 1, 3 and 5
-training generators (six folds for each value);
-(ii)~\textbf{original vs resized image}, where resized means downscaled by
-$2\times$ and back ($128\to64\to128$).
-The two axes are reported separately and never mixed. Metrics are AUC and the
-true-positive rate at a 5\% false-positive rate (TPR@5\%).
+We run all experiments on GenImage \cite{zhu2023genimage}, which pairs ImageNet photographs with
+generated images of the same 1000 classes, so content alone does not reveal the
+label. We use six generators (ADM, BigGAN, GLIDE,
+Midjourney, Stable Diffusion and VQDM), each with 400 real and
+400 fake training images and 150 of each for testing. All detectors start from
+$128\times128$ images.
 
-Two caveats apply. For the baseline and the auto-encoders, early stopping and
-model selection use in-domain test AUC, so their seen numbers are mildly
-optimistic; unseen numbers never enter selection. Strategies~3 and~4 select on
-training images only, and Strategy~5 uses settings fixed in pilot experiments
-(Section~\ref{sec:tiny}).
-And the real photographs of the six generators are different ImageNet photos
-of the same classes, so adding generators increases real and fake diversity at
-the same time.
+Each detector is trained on 1, 3 or 5 of these generators and tested on both seen
+and unseen ones, with six folds per setting. Every test is repeated on resized images, which are shrunk to 64 pixels per side
+and enlarged back to 128. We report the area under the ROC curve (AUC), where 0.5 is
+chance.
 
-\section{Baseline: CNN from Scratch}
-\label{sec:baseline}
-The baseline (241,665 parameters) has four blocks of convolution, batch
-normalisation, ReLU and
-max-pooling (32, 64, 128, 128 channels), followed by global average pooling
-and a linear output. It is trained with AdamW (learning rate $10^{-3}$) and
-binary cross-entropy, with horizontal flips. Training stops after five epochs
-without a better in-domain test AUC.
-
-\begin{table}[t]
-\centering
-\caption{Baseline AUC. ``Train res'' means trained on resized images only
-(k=5); all other rows are trained on original images.}
-\label{tab:baseline}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
- & \multicolumn{2}{c}{Seen} & \multicolumn{2}{c}{Unseen} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Training & orig & resized & orig & resized \\
-\midrule
-1 generator          & 0.84 & 0.73 & 0.57 & 0.52 \\
-3 generators         & 0.87 & 0.63 & 0.61 & 0.53 \\
-5 generators         & 0.83 & 0.60 & 0.69 & 0.53 \\
-5, train res         & 0.75 & 0.77 & 0.65 & 0.64 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Table~\ref{tab:baseline} and Fig.~\ref{fig:grid} (top) give the result. On
-seen generators AUC is 0.83--0.87 and TPR@5\% is 0.40--0.55, so the detector
-is genuinely learning the task. On unseen generators it falls to 0.57 with one
-training generator, then rises to 0.61 and 0.69 with three and five: generator
-diversity is the strongest lever we observe. The resized axis behaves
-differently. At five generators, resizing costs 0.23 AUC in-domain and 0.16
-out-of-domain, and TPR@5\% drops from 0.12 to 0.09 on unseen generators. A
-$2\times$ downscale is therefore at least as damaging as an unseen generator,
-even though the image content is unchanged.
-
-Training on resized images (last row) recovers the resized condition: 0.77
-in-domain and 0.64 unseen, close to the original-image numbers. But it does
-not transfer back to original test images (0.65 unseen against 0.69), so this
-is a trade-off rather than a free improvement. The detector specialises in
-whatever low-level statistics its training distribution contains.
-
-\section{Strategy 1: One-Class Detection}
-\label{sec:anomaly}
-The first strategy removes fake labels. A global-latent auto-encoder
-with a 128-d latent (5,290,531 parameters) is trained on the real
-training images only, and each test image is scored by the Mahalanobis distance
-of its latent to the real latent Gaussian (shrunk covariance, 8,384 fitted
-parameters). Reconstruction error and a kNN distance give the same picture,
-and the score direction is fixed before looking at labels. We also fit a
-random forest (300 trees, 11 anomaly features) on real and fake images as a
-supervised ablation.
-
-\begin{table}[t]
-\centering
-\caption{Five training generators, AUC. The forest is supervised and takes the
-anomaly features of the one-class detector as input.}
-\label{tab:anomaly}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
- & \multicolumn{2}{c}{Seen} & \multicolumn{2}{c}{Unseen} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Method & orig & resized & orig & resized \\
-\midrule
-Baseline CNN (242k) & 0.83 & 0.60 & 0.69 & 0.53 \\
-One-class (5.3M+8.4k) & 0.51 & 0.51 & 0.50 & 0.50 \\
-Forest (300 trees) & 0.55 & 0.54 & 0.49 & 0.50 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Table~\ref{tab:anomaly} gives the result. The one-class detector is at chance
-in every cell (0.50--0.51, TPR@5\% about 0.09), and neither more training generators
-nor resizing moves it. Per generator it ranges from 0.32 (VQDM) to 0.69
-(GLIDE, Midjourney), with the same value whether the generator was seen or
-held out and whether the image is original or resized. It therefore measures a
-generator statistic, not a real/fake boundary. The forest recovers 0.66 seen
-at $k=1$ but 0.50 unseen, and at $k=5$ its advantage shrinks to 0.55 seen /
-0.49 unseen: supervision only helps where the generator is known. Resizing is
-harmless because the statistic is coarse, but robustness without
-discrimination is not useful.
-
-\section{Strategy 2: Auto-Encoders with a Classification Head}
-\label{sec:ae}
-The second strategy asks whether a reconstruction code can preserve the
-forgery cue. The global-latent version (5,290,531 parameters) maps the image
-through four stride-2 blocks to an $8\times8\times256$ map, squeezes it to a
-global 128-d latent, and reconstructs with transposed convolutions. A logistic
-head reads the latent; a second head and an MLP adapter ($128\to256\to128$)
-handle resized inputs. It keeps some signal on seen generators (0.57--0.63)
-but is at chance on unseen ones and gives the same AUC for original and
-resized inputs (Table~\ref{tab:ae}), so the adapter does nothing. The global
-bottleneck removes the high-frequency cue, and reconstruction is already
-invariant to a $2\times$ downscale.
-
-The spatial joint version keeps the auto-encoder shape but removes the global
-bottleneck. The encoder is the baseline four-block trunk, giving an
-$8\times8\times128$ map (241k parameters); a light decoder (173k) reconstructs
-the image, and a linear head reads the pooled 128-d feature. The head is
-trained jointly with the reconstruction loss, $\mathrm{BCE}+\mathrm{MSE}$, on
-a mixture of original and resized training images. With 414,804 parameters the
-model is 12.8$\times$ smaller than the global-latent version, yet it keeps the
-cue: reconstruction preserves resizing robustness, and the supervised term
-preserves the detail that reconstruction alone discards.
-
-Table~\ref{tab:ae} and Fig.~\ref{fig:grid} (bottom) compare the two. The
-spatial joint model reaches 0.79--0.89 on seen and 0.58--0.61 on unseen original
-images, against 0.57--0.63 and 0.49--0.50 for the global-latent model. The gain is
-largest on resized inputs: 0.73--0.80 seen and 0.53--0.58 unseen, against
-0.57--0.63 and 0.49--0.50, and it beats the baseline by 0.01--0.13 in the
-resized cells. The global-latent rows are flat across resizing (0.57/0.57 at
-$k=5$) because the global code already discarded the cue; the spatial joint rows
-drop by only 0.06--0.10 in-domain, against 0.23 for the baseline at $k=5$. The spatial
-latent and joint objective therefore recover the cue, and the same
-representation is markedly more stable under a $2\times$ downscale. Although
-the two models differ in size, the direction is unambiguous: the smaller model
-is better in every cell.
-
-\begin{table}[t]
-\centering
-\caption{Auto-encoder AUC. Global-latent (5,290,531 parameters), spatial joint
-(414,804) and ViT-augmented (688,212).}
-\label{tab:ae}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
- & \multicolumn{2}{c}{Seen} & \multicolumn{2}{c}{Unseen} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Training & orig & resized & orig & resized \\
-\midrule
-Global-latent, 1 gen  & 0.63 & 0.63 & 0.49 & 0.50 \\
-Spatial joint, 1 gen  & 0.89 & 0.80 & 0.58 & 0.53 \\
-Global-latent, 3 gen  & 0.60 & 0.60 & 0.50 & 0.50 \\
-Spatial joint, 3 gen  & 0.85 & 0.75 & 0.59 & 0.58 \\
-Global-latent, 5 gen  & 0.57 & 0.57 & 0.50 & 0.50 \\
-Spatial joint, 5 gen  & 0.79 & 0.73 & 0.61 & 0.57 \\
-ViT-aug., 5 gen       & 0.78 & 0.73 & 0.60 & 0.57 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\section{Six Ways to Build a Detector}
+\label{sec:methods}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.87\linewidth]{figures/grid.png}
-\caption{AUC as the number of training generators grows, for the baseline
-(top) and the spatial joint auto-encoder (bottom). Columns are the two axes: seen
-and unseen generators. Dark bars are original test images, orange bars are
-resized ones. The spatial joint auto-encoder follows the baseline on both axes and
-keeps the resized bars well above chance.}
-\label{fig:grid}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  every node/.style={align=center},
+  box/.style={draw=black!60, rounded corners=1.5pt, minimum height=7.5mm, inner sep=2.5pt},
+  train/.style={box, fill=blue!12},
+  frozen/.style={box, fill=black!14},
+  aux/.style={box, fill=orange!25},
+  data/.style={inner sep=1.5pt},
+  ar/.style={->, >=stealth, black!70},
+  ttl/.style={font=\scriptsize\bfseries, anchor=west, inner sep=0pt},
+  node distance=6mm and 3.2mm]
+
+% (a) baseline
+\begin{scope}
+\node[ttl] at (0,0.85) {(a) Baseline CNN};
+\node[data, anchor=west] (a0) at (0,0) {image};
+\node[train, right=of a0] (a1) {4 conv\\blocks};
+\node[train, right=of a1] (a2) {average\\pool, 128-d};
+\node[train, right=of a2] (a3) {linear};
+\node[data, below=of a3] (a4) {real / fake};
+\draw[ar] (a0)--(a1); \draw[ar] (a1)--(a2); \draw[ar] (a2)--(a3); \draw[ar] (a3)--(a4);
+\end{scope}
+
+% (b) one-class
+\begin{scope}[xshift=6.25cm]
+\node[ttl] at (0,0.85) {(b) One-class auto-encoder};
+\node[data, anchor=west] (b0) at (0,0) {real\\images};
+\node[train, right=of b0] (b1) {encoder};
+\node[train, right=of b1] (b2) {latent $z$\\128-d};
+\node[aux, right=of b2] (b3) {decoder};
+\node[train, below=of b2] (b4) {Gaussian of real $z$};
+\node[data, right=of b4] (b5) {distance};
+\draw[ar] (b0)--(b1); \draw[ar] (b1)--(b2); \draw[ar] (b2)--(b3); \draw[ar] (b2)--(b4); \draw[ar] (b4)--(b5);
+\end{scope}
+
+% (c) spatial joint AE
+\begin{scope}[xshift=12.5cm]
+\node[ttl] at (0,0.85) {(c) Spatial joint auto-encoder};
+\node[data, anchor=west] (c0) at (0,0) {image};
+\node[train, right=of c0] (c1) {4 conv\\blocks};
+\node[train, right=of c1] (c2) {map\\$8{\times}8{\times}128$};
+\node[aux, right=of c2] (c3) {decoder};
+\node[train, below=of c2] (c4) {pool, linear};
+\node[data, right=of c4] (c5) {real / fake};
+\draw[ar] (c0)--(c1); \draw[ar] (c1)--(c2); \draw[ar] (c2)--(c3); \draw[ar] (c2)--(c4); \draw[ar] (c4)--(c5);
+\end{scope}
+
+% (d) frozen
+\begin{scope}[yshift=-3.05cm]
+\node[ttl] at (0,0.85) {(d) Frozen foundation model};
+\node[data, anchor=west] (d0) at (0,0) {image};
+\node[frozen, right=of d0] (d1) {CLIP or\\DINOv2};
+\node[frozen, right=of d1] (d2) {embedding\\512 / 384-d};
+\node[train, right=of d2] (d3) {linear};
+\node[data, below=of d3] (d4) {real / fake};
+\draw[ar] (d0)--(d1); \draw[ar] (d1)--(d2); \draw[ar] (d2)--(d3); \draw[ar] (d3)--(d4);
+\end{scope}
+
+% (e) invariance
+\begin{scope}[xshift=6.25cm, yshift=-3.05cm]
+\node[ttl] at (0,0.85) {(e) Generator-invariant features};
+\node[data, anchor=west] (e0) at (0,0) {image};
+\node[train, right=of e0] (e1) {CNN, or\\CLIP + MLP};
+\node[train, right=of e1] (e2) {$z$\\128-d};
+\node[train, right=of e2] (e3) {linear};
+\node[aux, below=of e2] (e4) {reversed gradient\\or MMD penalty};
+\node[data, right=of e4] (e5) {which\\generator?};
+\draw[ar] (e0)--(e1); \draw[ar] (e1)--(e2); \draw[ar] (e2)--(e3); \draw[ar] (e2)--(e4); \draw[ar] (e4)--(e5);
+\end{scope}
+
+% (f) tiny networks
+\begin{scope}[xshift=12.5cm, yshift=-3.05cm]
+\node[ttl] at (0,0.85) {(f) One tiny network per image};
+\node[data, anchor=west] (f0) at (0,0) {$5{\times}5$\\patches};
+\node[aux, right=of f0] (f1) {MLP\\24--12--1};
+\node[train, right=of f1] (f2) {7 errors +\\313 weights};
+\node[train, right=of f2] (f3) {linear};
+\node[data, below=of f1] (f5) {centre pixel};
+\node[data, below=of f3] (f4) {real / fake};
+\draw[ar] (f0)--(f1); \draw[ar] (f1)--(f2); \draw[ar] (f2)--(f3); \draw[ar] (f1)--(f5); \draw[ar] (f3)--(f4);
+\end{scope}
+\end{tikzpicture}
+\caption{The six detectors. Blue parts produce the decision, grey parts are
+pretrained and frozen, and orange parts solve an auxiliary task that shapes the
+features. In (e) the CLIP part is also frozen. In (f) the orange network is
+trained from scratch on each image, without labels.}
+\label{fig:arch}
 \end{figure*}
 
-The cue is not invisible to an auto-encoder; it is invisible to a global
-reconstruction bottleneck. Once the code keeps a spatial map and the head is
-trained on it, the auto-encoder tracks the baseline and handles resizing
-better. The global-latent failure isolates the cause: a global reconstruction objective
-removes exactly the detail that a $2\times$ downscale also removes.
+\subsection{Baseline: Learn the Difference Directly}
+The baseline is a CNN trained from scratch (242k parameters). Four blocks of
+convolution, batch normalisation, ReLU and max-pooling turn the image into an
+$8\times8\times128$ map, which is averaged and passed to a linear output. It is
+trained with binary cross-entropy (BCE). Nothing stops it from learning
+generator-specific shortcuts, so we use it as the reference for all other ideas.
 
-We also place two pre-norm transformer blocks
-(width 128, four heads, 64 tokens from the $8\times8$ map) between the encoder
-and the decoder; this ViT-augmented auto-encoder has 688,212 parameters. It
-reaches 0.78--0.87 on seen and 0.56--0.60 on unseen original images, and
-0.73--0.82 / 0.54--0.57 on resized ones. Paired per fold it loses 0.010 AUC on
-average and 0.023 in the worst cell ($k=1$, unseen original), so it is kept as
-an ablation rather than as the default. Attention converges quickly (median
-selected epoch 11--13) but does not recover a better cue than the CNN trunk.
+\subsection{One-Class: Model Only Real Images}
+If fakes change with every generator but photographs do not, a detector could
+learn what is real and reject the rest. We train an auto-encoder on real
+images only, compressing each into a 128-d latent vector $z$. We then fit a
+Gaussian with mean $\mu$ and covariance $\Sigma$ to the latents of real training
+images and score a test image by its Mahalanobis distance
+\begin{equation}
+d(z)=\sqrt{(z-\mu)^\top\Sigma^{-1}(z-\mu)} .
+\end{equation}
+No fake image is used in training, so in principle every generator is treated the same.
+This only works if fakes lie further from the real distribution.
 
-\section{Strategy 3: Frozen Foundation Model}
-\label{sec:foundation}
-The third strategy keeps a pretrained representation fixed and learns only the
-decision. Ojha et al. \cite{ojha2023towards} show that a linear classifier on
-frozen CLIP features \cite{radford2021clip} transfers to unseen generators
-better than a network trained end to end. We follow this design with a smaller
-backbone: the CLIP ViT-B/32 image encoder (87.8M frozen parameters) maps each
-image to a 512-d embedding, and a logistic head (513 parameters) is trained on
-original images. The regularisation of the head is chosen by cross-validation
-on the training images, so test images are never used for selection.
+\subsection{Auto-Encoder: Make the Features Describe the Image}
+Here reconstruction acts as a regulariser, because features that must rebuild
+the image cannot keep only a shortcut. The main design decision turned out to be
+where to place the bottleneck.
 
-We also test whether low-level pixel statistics add information that CLIP
-misses. A 313-parameter network is fitted on each image to predict a pixel
-from its 24 neighbours; its errors and weights feed a second logistic head,
-and the two output probabilities are summed.
+The global version compresses the image into a 128-d vector, trains
+without labels, and fits a logistic classifier on that vector. The
+spatial joint version keeps the whole $8\times8\times128$ map of the
+baseline trunk. A light decoder rebuilds the image $\hat{x}$ from the map, while
+a linear head classifies its average, and both are trained together:
+\begin{equation}
+\mathcal{L}=\mathrm{BCE}(\hat{y},y)+\lVert \hat{x}-x\rVert^2_{\text{mean}} .
+\end{equation}
+Training images are original or resized with equal probability. Without the
+dense layers around the bottleneck, the model shrinks from 5.3M to 415k
+parameters. We also tried two transformer blocks between encoder and decoder, to
+relate distant regions of the map. They did not improve detection, which fits
+a cue that is local rather than spread over the image.
 
-\begin{table}[t]
-\centering
-\caption{Frozen CLIP AUC, all heads trained on original images. The pixel
-branch is a small network fitted on each image.}
-\label{tab:foundation}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
- & \multicolumn{2}{c}{Seen} & \multicolumn{2}{c}{Unseen} \\
-\cmidrule(lr){2-3}\cmidrule(lr){4-5}
-Model & orig & resized & orig & resized \\
-\midrule
-CLIP, 1 generator    & 0.95 & 0.82 & 0.66 & 0.59 \\
-CLIP, 3 generators   & 0.91 & 0.75 & 0.72 & 0.60 \\
-CLIP, 5 generators   & 0.88 & 0.73 & 0.78 & 0.65 \\
-\midrule
-Pixel branch, 5 gen  & 0.73 & 0.58 & 0.64 & 0.51 \\
-CLIP + pixel, 5 gen  & 0.88 & 0.62 & 0.78 & 0.55 \\
-\bottomrule
-\end{tabular}
-\end{table}
+\subsection{Foundation Model: Do Not Learn Features at All}
+A network that never sees fakes while learning its features cannot adapt them to
+one generator. Following Ojha et al.\ \cite{ojha2023towards}, we freeze a
+pretrained image encoder and train only a linear classifier on its output. We
+compare two encoders that learned in different ways. CLIP ViT-B/32
+\cite{radford2021clip} was trained to match images with their captions (87.8M
+frozen parameters, 513 trained). DINOv2 ViT-S/14 \cite{oquab2024dinov2} was
+trained on images alone, by self-supervision (22M frozen, 385 trained).
 
-Table~\ref{tab:foundation} gives the result. With five training generators,
-CLIP reaches 0.78 on unseen original images against 0.69 for the baseline, and
-TPR@5\% rises from 0.12 to 0.29. It is above the baseline for every number of
-training generators and in all four conditions. Generator diversity helps here
-too: unseen AUC grows from 0.66 to 0.78 between one and five generators, while
-seen AUC falls from 0.95 to 0.88 because one linear head must fit more
-generators.
+Both are vision transformers: they cut the image into patches, treat each patch
+as a token, and let attention relate the tokens. Images are first enlarged to
+$224\times224$. CLIP then sees 49 coarse patches of $32\times32$ pixels, and
+DINOv2 sees 256 finer ones of $14\times14$. We kept the classifier linear on
+purpose: if it works, the difference between real and fake was already present
+in
+the pretrained features.
 
-Resizing remains a problem. At five generators it costs 0.15 AUC on seen and
-0.13 on unseen generators, and the resulting 0.65 is about the same as the
-baseline trained on resized images (0.64, Table~\ref{tab:baseline}). A
-pretrained representation therefore improves transfer between generators, but
-does not by itself make the detector robust to a $2\times$ downscale.
+\subsection{Invariance: Hide the Generator from the Features}
+If features fail to transfer because they encode which generator made an
+image, removing that information should help. We add a second objective to a
+128-d feature vector $z$, computed either by the baseline CNN or by a small
+network on top of frozen CLIP. We test two ways of removing the information.
 
-The pixel branch adds nothing. Alone it reaches 0.64 on unseen original images
-and is at chance on resized ones (0.51). Summed with CLIP it leaves the
-original-image AUC unchanged and lowers the unseen resized AUC from 0.65 to
-0.55. The comparison with the baseline has one caveat: CLIP is pretrained on a
-large external image collection, whereas the baseline sees only our training
-images.
+Adversarial training (DANN) \cite{ganin2016dann} adds a head that
+predicts the generator of each fake. A gradient-reversal layer flips the sign of
+its gradient, so the head learns to identify the generator while the features
+learn to prevent it:
+\begin{equation}
+\min_{\theta_z,\theta_y}\;\max_{\theta_g}\;\;
+\mathcal{L}_{\text{real/fake}}(\theta_z,\theta_y)
+-\lambda\,\mathcal{L}_{\text{generator}}(\theta_z,\theta_g) .
+\end{equation}
 
-\section{Strategy 4: Generator-Invariant Representation}
-\label{sec:invariance}
-The previous sections show a gap between seen and unseen generators. The
-fourth strategy tests one explanation: the features encode which generator made
-an image, and this information blocks transfer. If so, removing it should raise
-the AUC on unseen generators.
+Distribution matching needs no adversary and penalises the maximum mean
+discrepancy (MMD) \cite{li2018mmd}, a kernel distance between two sets of
+samples. With $Z_g$ the features of the fakes from generator $g$ and
+$Z_{\setminus g}$ those from all other training generators, the loss is
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\text{real/fake}}
++\lambda\,\frac{1}{G}\sum_{g=1}^{G}\mathrm{MMD}^2\!\left(Z_g,Z_{\setminus g}\right) ,
+\end{equation}
+where $G$ is the number of training generators. The penalty is zero only when
+the fakes of all generators overlap in feature space. In both methods the weight
+grows gradually from 0 to $\lambda$, so that the features become useful before
+they are constrained. Real images are left out of both terms, because they
+should stay separate from the fakes.
 
-A 128-d feature vector feeds a real/fake head and a generator head, which
-predicts the training generator of each fake image. We compare two ways of
-removing generator information. Domain-adversarial training (DANN)
-\cite{ganin2016dann} reverses the gradient of the generator head, so that the
-features are trained to make this head fail. The second method penalises the
-maximum mean discrepancy (MMD) between the features of each generator's fakes
-and those of the other generators; MMD has been used in a similar way to align
-several source domains for an unseen target \cite{li2018mmd}. Both terms have a
-weight $\lambda$ of 1 or 10, and the reference uses no penalty. The features
-come from an adapter on the frozen CLIP embeddings of
-Section~\ref{sec:foundation} (164k trained parameters) or from the baseline CNN
-(242k). All models are trained on a mixture of original and resized images,
-and early stopping uses 10\% of the training images.
+To check whether the information is really gone, we train a new classifier, the
+probe, to recover the generator from the finished features.
 
-To measure what is left, we train a new logistic regression, the \emph{probe},
-to predict the generator of test fakes from the learned features. Chance is
-0.17 for six generators.
-
-\begin{table}[t]
-\centering
-\caption{Generator invariance with five training generators: accuracy of the
-generator probe (chance 0.17) and real/fake AUC. DANN with $\lambda=10$ was not
-run on the CNN.}
-\label{tab:invariance}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
- & & Seen & \multicolumn{2}{c}{Unseen} \\
-\cmidrule(lr){3-3}\cmidrule(lr){4-5}
-Model & Probe & orig & orig & resized \\
-\midrule
-CLIP, no penalty & 0.54 & 0.88 & 0.75 & 0.73 \\
-CLIP, DANN $\lambda=1$ & 0.59 & 0.88 & 0.76 & 0.73 \\
-CLIP, DANN $\lambda=10$ & 0.60 & 0.88 & 0.76 & 0.73 \\
-CLIP, MMD $\lambda=1$ & 0.38 & 0.86 & 0.76 & 0.73 \\
-CLIP, MMD $\lambda=10$ & 0.27 & 0.77 & 0.69 & 0.67 \\
-\midrule
-CNN, no penalty & 0.57 & 0.78 & 0.62 & 0.56 \\
-CNN, DANN $\lambda=1$ & 0.56 & 0.76 & 0.62 & 0.59 \\
-CNN, MMD $\lambda=1$ & 0.49 & 0.66 & 0.57 & 0.51 \\
-CNN, MMD $\lambda=10$ & 0.47 & 0.57 & 0.53 & 0.50 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Table~\ref{tab:invariance} shows that DANN does not remove the generator
-information. On CLIP the probe accuracy rises from 0.54 to 0.59--0.60, on the
-CNN it stays at 0.56--0.57, and unseen AUC changes by at most 0.01 on original
-images. The only visible gain is 0.03 for the CNN on resized images. MMD does remove information: on CLIP the probe falls to 0.38 with
-$\lambda=1$ and to 0.27 with $\lambda=10$. Detection does not improve, however.
-Unseen AUC is unchanged at $\lambda=1$ and drops from 0.75 to 0.69 at
-$\lambda=10$, where seen AUC also falls from 0.88 to 0.77. On the CNN, MMD
-lowers every AUC, and at $\lambda=10$ the detector is close to chance on unseen
-generators.
-
-MMD mainly moves the decision threshold. On CLIP with $\lambda=10$, the
-accuracy on unseen fakes at a threshold of 0.5 rises from 0.50 to 0.73, but the
-accuracy on real images falls from 0.83 to 0.51. A detector evaluated on fake
-images only would appear to improve.
-
-These results do not support the explanation we set out to test: less generator
-information does not give better transfer. A likely reason is that the features
-separating generators are partly those separating fake from real images, so
-removing them also removes the cue. The robustness to resizing (0.73 against
-0.65 in Table~\ref{tab:foundation}) does not come from invariance either,
-because the reference without a penalty reaches the same value. The models of
-the two sections differ in their head and in their training images; the mixture
-of original and resized images is the more plausible cause.
-
-\section{Strategy 5: Tiny Networks Fitted per Image}
+\subsection{Tiny Networks: One Model per Image}
 \label{sec:tiny}
-The last strategy describes an image by how easily its pixels can be predicted.
-It extends the pixel branch of Section~\ref{sec:foundation}. For each image we
-train a separate network with 24 inputs, 12 hidden tanh units and one output
-(313 parameters), which predicts a grey pixel from its 24 neighbours in a
-$5\times5$ window. No label is used at this stage. Training lasts 300 steps and
-starts from the same initial weights for every image, so the networks can be
-compared. The prediction error at seven moments of training, called the
-learning curve, and the 313 final weights are the input of a logistic real/fake
-head. The closest work is the forensic self-description of Nguyen et al.
-\cite{nguyen2025selfdescriptions}, which also fits a compact model to each image
-and uses its parameters as the description. Their method models residuals of
-filters learned on real images, whereas ours predicts the pixels directly.
+The last idea reverses the usual setup and trains a separate network for each
+image. A 313-parameter network
+learns to predict a grey pixel from its 24 neighbours, using only that image and
+no label. We then describe the image by the error of its network at seven
+moments of training (the learning curve) and by the final weights. A logistic
+classifier separates real from fake descriptions. All networks start from
+the same initial weights, so their weights can be compared.
 
-Because such a cue may depend on how an image was resized, we add a third test
-condition, the \emph{random resize history}: every image, real or fake, is
-downscaled to 35--100\% of its size, upscaled with a random filter and
-compressed as JPEG (quality 96). The resize history then carries no information
-about the label. Some heads are also trained under this condition.
+The intuition is that a generator produces pixels with different local
+regularities than a camera, so the two differ in how predictable they are.
+Nguyen et al.\ \cite{nguyen2025selfdescriptions} also describe an image by a
+small model fitted to it, but they model the residuals of learned filters,
+whereas we predict pixels directly.
 
-\begin{table}[t]
-\centering
-\caption{Tiny networks and CLIP, AUC on unseen generators with five training
-generators. ``Random'' is the random resize history.}
-\label{tab:tiny}
-\footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lccc@{}}
-\toprule
-Model & orig & resized & random \\
-\midrule
-\multicolumn{4}{@{}l}{\emph{Heads trained on original images}} \\
-Tiny network & 0.71 & 0.46 & 0.55 \\
-CLIP & 0.79 & 0.66 & 0.71 \\
-CLIP + tiny & 0.80 & 0.62 & 0.68 \\
-\midrule
-\multicolumn{4}{@{}l}{\emph{Heads trained on random resize histories}} \\
-Tiny network & 0.58 & 0.52 & 0.59 \\
-Tiny, grey + colour, 3 sizes & 0.62 & 0.57 & 0.61 \\
-CLIP & 0.74 & 0.72 & 0.76 \\
-CLIP + tiny (grey + colour) & 0.72 & 0.68 & 0.73 \\
-\bottomrule
-\end{tabular}
-\end{table}
+The risk is that predictability also depends on whether an image was ever
+resized. We therefore add a random resize history as a
+third condition. Every image, real or fake, is shrunk to a random 35--100\% of
+its size, enlarged with a random filter and saved as JPEG. Traces of resizing
+then say nothing about the label.
 
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.8\linewidth]{figures/tiny_learning_curves.png}
-\caption{Error of the tiny network during its training, averaged over the test
-images (lower means easier to predict). Left: fitted on the $128\times128$
-image. Right: fitted after shrinking the image to $80\times80$. Fakes are easier
-to predict than real images, but resizing changes the error more than the
-generator does.}
-\label{fig:tiny}
-\end{figure*}
-
-Table~\ref{tab:tiny} gives the result. On unseen original images the tiny
-network reaches 0.71, slightly above the baseline (0.69) and below CLIP
-(0.79)\footnote{The CLIP head of this section uses a fixed regularisation, hence
-0.79 instead of the 0.78 of Table~\ref{tab:foundation}.}. The seven errors alone
-already give 0.70. The signal does not survive resizing: AUC falls to 0.46 on
-resized images and to 0.55 with a random resize history. If the threshold is
-set to flag 20\% of the original real photographs, it flags 84\% of them after a
-random resize.
-
-Fig.~\ref{fig:tiny} explains this failure. The network appears to measure mostly
-how smooth an image is. Fakes are on average easier to predict than real
-photographs, but a resized real photograph is easier to predict than an original
-fake. The gap also depends on the generator: it is large for GLIDE and BigGAN
-(AUC 0.90 when held out) and absent for Stable Diffusion (0.53).
-
-Adding the tiny network to CLIP raises the AUC from 0.79 to 0.80 on original
-images, a gain found in four of the six folds and too small to be separated from
-noise. It lowers the AUC in both resized conditions. Training on random resize
-histories makes the tiny network more stable, with 33\% instead of 84\% of real
-photographs flagged after a random resize, but its best version, which combines
-grey and colour prediction at three image sizes, reaches only 0.61. The same
-training helps CLIP more: AUC rises from 0.71 to 0.76 with a random history and
-from 0.66 to 0.72 on resized images, at the cost of 0.05 on original ones. As
-for the baseline, training on resized images trades accuracy on original images
-for robustness.
-
-These results have two limits. They come from one random seed, and the
-regularisation of the heads and the set of variants were chosen in pilot
-experiments on the same images, so the scores may be slightly optimistic.
-
-\section{Discussion}
-Table~\ref{tab:summary} compares the strategies in the hardest setting, unseen
-generators, with five training generators. The training images are listed
-because they explain part of the differences.
+\section{What the Detectors Learned}
+\label{sec:results}
+Table~\ref*{tab:summary} compares the detectors trained on five generators. On
+the generators it knows, the baseline reaches 0.83; on an unseen one it falls to
+0.69, and on unseen resized images it is almost guessing (0.53).
 
 \begin{table}[t]
 \centering
-\caption{All strategies: AUC on unseen generators with five training
-generators. ``Mixed'' means original and resized training images; ``random'' is
-the random resize history of Section~\ref{sec:tiny}.}
+\caption{AUC with five training generators. Mixed training combines original
+and resized images; random gives every image a random resize history. DANN
+uses $\lambda=1$ and strong MMD $\lambda=10$.}
 \label{tab:summary}
 \footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}llcc@{}}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llccc@{}}
 \toprule
-Detector & Training & orig & resized \\
+ & Training & Seen & Unseen & Unseen, \\
+Detector & images & & & resized \\
 \midrule
-Baseline CNN               & original       & 0.69 & 0.53 \\
-Baseline CNN               & resized        & 0.65 & 0.64 \\
-One-class                  & original, real & 0.50 & 0.50 \\
-Spatial joint auto-encoder & mixed          & 0.61 & 0.57 \\
-Frozen CLIP, linear head   & original       & 0.78 & 0.65 \\
-CLIP adapter, no penalty   & mixed          & 0.75 & 0.73 \\
-CLIP adapter, DANN $\lambda=10$ & mixed     & 0.76 & 0.73 \\
-Tiny network               & original       & 0.71 & 0.46 \\
-CLIP, linear head          & random         & 0.74 & 0.72 \\
+Baseline CNN             & original   & 0.83 & 0.69 & 0.53 \\
+Baseline CNN             & resized    & 0.75 & 0.65 & 0.64 \\
+One-class                & real only  & 0.51 & 0.50 & 0.50 \\
+Auto-encoder, global     & original   & 0.57 & 0.50 & 0.50 \\
+Auto-encoder, spatial    & mixed      & 0.79 & 0.61 & 0.57 \\
+CLIP, linear             & original   & 0.88 & \textbf{0.78} & 0.65 \\
+DINOv2, linear           & original   & 0.81 & 0.73 & 0.70 \\
+CLIP + MLP               & mixed      & 0.88 & 0.75 & \textbf{0.73} \\
+CLIP + MLP, DANN         & mixed      & 0.88 & 0.76 & \textbf{0.73} \\
+CLIP + MLP, strong MMD   & mixed      & 0.77 & 0.69 & 0.67 \\
+Tiny networks            & original   & 0.78 & 0.71 & 0.46 \\
+CLIP, linear             & random     & 0.84 & 0.74 & 0.72 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\subsection{Unseen Generators}
-Two factors improve transfer: more training
-generators, which raise the AUC from 0.57 to 0.69 for the baseline and from 0.66
-to 0.78 for CLIP, and a pretrained representation. None of the other strategies gives a clear gain over
-the baseline on original images. The one-class score is at chance because its
-sign depends on the generator, and the forest shows that supervision recovers a
-threshold only for seen generators. Removing generator information does not
-help either, so the gap is not explained by the features identifying the
-generator.
+Modelling only real images does not close this gap. The one-class detector is at
+chance, although its score is not random. Held-out GLIDE and Midjourney images
+lie
+further from the real Gaussian than photographs do (AUC 0.65 and 0.68), while
+VQDM images lie closer (0.38). The effects cancel on average, and the distance
+ends up measuring a property of each generator, not a boundary between real and
+fake.
 
-\subsection{Resized Images}
-The two shifts are not equally hard in every setting.
-For the baseline with one training generator, an unseen generator costs 0.27 AUC
-and resizing 0.11; with five, they cost 0.14 and 0.22. More generators therefore
-reduce the first problem but not the second. What helps is resizing during
-training: it raises the unseen resized AUC of the baseline from 0.53 to 0.64,
-and the CLIP detectors trained this way reach 0.72--0.73. It is not sufficient
-alone, since the auto-encoder is also trained on mixed images and stays at 0.57.
-It also has a price: the baseline and CLIP lose 0.04--0.05 on original images.
+The auto-encoders show how much depends on the bottleneck. The global version
+gives the same AUC on original and resized images, but it is stable only because its 128
+numbers have already discarded the fine detail that separates real from fake.
+Keeping the spatial map and training with labels restores detection on seen
+generators (0.79), but not transfer (0.61), so reconstruction does not stop the
+features from being generator-specific.
 
-\subsection{Nature of the Cue}
-The detectors trained from scratch rely on low-level
-detail that resizing removes. The tiny networks show this most directly: they
-respond to how predictable neighbouring pixels are, and a downscale changes this
-more than the generator does. The global auto-encoder fails for a related
-reason, because its bottleneck discards the detail before classification. CLIP
-features are less dependent on it, but not independent: without resized training
-images, CLIP also loses 0.13 AUC.
+Features that were never trained on this task transfer better. CLIP is the best
+detector on unseen generators, although it was not built to look for artefacts. DINOv2 is weaker there but loses only 0.03 when images are resized,
+against 0.13 for CLIP. This suggests that DINOv2 depends less on fine detail.
+Both encoders have seen large external image collections, which the CNN has not,
+so part of their advantage is data rather than design.
 
-\subsection{Improvements Tested}
-Variants were compared per fold against the
-existing run; only changes losing no more than 0.01 AUC in any cell were
-promoted. Baseline TTA, mixed original+resized training and JPEG/blur
-augmentation fail this rule: they help resized cells but hurt originals. For
-the auto-encoder, the 5.3M global bottleneck is replaced by the 415k spatial
-latent trained jointly with reconstruction; extra photometric augmentation is
-kept as an ablation, and the 688k ViT variant is not promoted (0.01 AUC lower
-on average). For Strategy~1, Mahalanobis on VAE/NPR/spectral features and the
-SD-VAE reconstruction score are promoted; CLIP one-class is not and DINOv2
-one-class is only non-inferior. Forests on CLIP, DINOv2 or ResNet-18 (11.7M)
-features beat the existing forest; the 11-feature forest does not. Frozen CLIP probes
-improve on the baseline in every cell, which led to Strategy~3. Per-cell deltas are in
-\texttt{report/improvements/}.
+Since the learned features are tied to the generator, the obvious remedy is to
+hide its identity, but this does not help either. The probe shows a known
+weakness of adversarial training, where beating one head is not enough. A new
+classifier still recovers the generator with 59\% accuracy, against 54\% without
+DANN and 17\% by
+chance. MMD does remove the information (27\% with a strong penalty), but
+detection gets worse. The features that separate generators seem to be partly
+the same ones that separate fake from real.
 
-\subsection{Limitations}
-The real images of GenImage are ImageNet photographs, and
-the benchmark remains easier than social-media images. CLIP is the only
-pretrained model in Table~\ref{tab:summary}, so its advantage cannot be separated
-from its external training data. The training images also differ between rows,
-which limits direct comparisons. Resizing is the only degradation tested on all
-strategies; JPEG compression and blur were tested only for Strategy~4. Early
-stopping of the baseline and the auto-encoders uses in-domain test AUC, which
-inflates their seen numbers, whereas Strategies~3--5 do not use test images for
-it. With 150 real and 150 fake test images per cell, the AUC confidence interval
-is roughly $\pm0.05$, and each fold is trained with one random seed, so small
-differences should not be ranked. The one-class covariance uses 400 real images
-per generator at $k=1$, hence shrinkage. Finally, the reconstruction weight of
-the spatial joint auto-encoder was not tuned.
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.93\linewidth, trim=0 0 337pt 0, clip]{figures/tiny_learning_curves.png}
+\caption{Error of the tiny networks while they are trained, averaged over test
+images. Fakes (orange) are easier to predict than photographs (dark), but
+resizing (dashed) changes the error far more than the generator does.}
+\label{fig:tiny}
+\end{figure}
+
+The tiny networks show most clearly what such a cue can look like. With no
+pretraining, they slightly exceed the baseline on unseen generators (0.71). The seven
+errors alone give 0.70, so the signal is mostly how predictable the pixels are.
+Fig.~\ref*{fig:tiny} shows why this breaks: on average fakes are smoother than photographs, but a resized photograph is smoother than an original fake. A threshold that
+flags 20\% of original photographs flags 84\% of them after a random resize.
+Adding this signal to CLIP gives no reliable gain on original images and lowers
+the AUC on resized ones. The two do not complement each other, because the
+tiny-network signal breaks under the shift we care about.
+
+\section{Discussion}
+The two shifts need different remedies. More training generators help with
+unseen ones: going from one to five raises the unseen AUC from 0.57 to 0.69 for the CNN
+and by a similar amount for CLIP and DINOv2. They do not help the CNN with
+resizing, where its AUC stays at 0.52--0.53. Resized training images do, for
+both the CNN and CLIP, at a cost of 0.03--0.05 on original images.
+
+One explanation fits most of these results. The CNN, the global auto-encoder and the
+tiny networks all suggest that, when features are learned from scratch, the evidence that an image is fake lies in fine pixel detail. That detail varies
+between generators and is largely erased by a downscale.
+
+These conclusions have limits. Each test cell has 300 images and each fold one
+random seed, so the AUC uncertainty is about $\pm0.05$ and small differences should not be ranked. The training images differ between rows of Table~\ref*{tab:summary}. The
+baseline and the spatial auto-encoder stop training based on seen-generator test
+images, which makes their seen scores slightly optimistic. The benchmark is also
+cleaner than images found on social media.
 
 \section{Conclusion}
-We compared a baseline CNN and five strategies on unseen generators and resized
-images under one protocol. The baseline (242k) reaches AUC 0.83--0.87 on seen
-generators, 0.57--0.69 on unseen ones, and 0.53 on resized unseen images.
-
-A frozen CLIP encoder with a linear head transfers best, with 0.78 on unseen
-generators, but falls to 0.65 on resized images. Training on resized images
-raises this to 0.72--0.73 at a small cost on original images, which makes CLIP
-with such training the most reliable detector we tested. The other strategies
-explain failures rather than remove them. One-class scores measure a generator
-statistic, not a real/fake boundary. A global auto-encoder bottleneck loses the
-cue, and a spatial code recovers it mainly on seen generators. Removing generator
-information does not improve transfer. Tiny networks fitted per image reach 0.71
-on unseen original images, but their signal does not survive resizing.
-
-No detector is accurate enough for unseen generators and resized images at the
-same time. The next steps are to repeat the comparison with several random seeds
-and identical training images for all strategies, and to test other degradations
-such as JPEG compression.
+The most reliable detector we tested is the one that learns the least from fakes:
+a frozen CLIP encoder with a small classifier, trained on resized as well as
+original images. It is still far from dependable, at about 0.75 on unseen
+generators. We learned as much from the failures as from the successes.
+Modelling only
+real images, reconstructing them, or hiding the generator each removes a
+shortcut, but none supplies a better cue in its place. The natural next step is
+to train DINOv2 on resized images too, since it was the more stable of
+the two encoders without them.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
