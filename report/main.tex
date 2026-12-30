@@ -4,8 +4,7 @@
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
-\usepackage{tikz}
-\usetikzlibrary{positioning}
+\usepackage{xcolor}
 \usepackage[colorlinks=true, allcolors=blue!60!black]{hyperref}
 
 \begin{document}
@@ -71,88 +70,7 @@ chance.
 
 \begin{figure*}[t]
 \centering
-\begin{tikzpicture}[
-  font=\scriptsize,
-  every node/.style={align=center},
-  box/.style={draw=black!60, rounded corners=1.5pt, minimum height=7.5mm, inner sep=2.5pt},
-  train/.style={box, fill=blue!12},
-  frozen/.style={box, fill=black!14},
-  aux/.style={box, fill=orange!25},
-  data/.style={inner sep=1.5pt},
-  ar/.style={->, >=stealth, black!70},
-  ttl/.style={font=\scriptsize\bfseries, anchor=west, inner sep=0pt},
-  node distance=6mm and 3.2mm]
-
-% (a) baseline
-\begin{scope}
-\node[ttl] at (0,0.85) {(a) Baseline CNN};
-\node[data, anchor=west] (a0) at (0,0) {image};
-\node[train, right=of a0] (a1) {4 conv\\blocks};
-\node[train, right=of a1] (a2) {average\\pool, 128-d};
-\node[train, right=of a2] (a3) {linear};
-\node[data, below=of a3] (a4) {real / fake};
-\draw[ar] (a0)--(a1); \draw[ar] (a1)--(a2); \draw[ar] (a2)--(a3); \draw[ar] (a3)--(a4);
-\end{scope}
-
-% (b) one-class
-\begin{scope}[xshift=6.25cm]
-\node[ttl] at (0,0.85) {(b) One-class auto-encoder};
-\node[data, anchor=west] (b0) at (0,0) {real\\images};
-\node[train, right=of b0] (b1) {encoder};
-\node[train, right=of b1] (b2) {latent $z$\\128-d};
-\node[aux, right=of b2] (b3) {decoder};
-\node[train, below=of b2] (b4) {Gaussian of real $z$};
-\node[data, right=of b4] (b5) {distance};
-\draw[ar] (b0)--(b1); \draw[ar] (b1)--(b2); \draw[ar] (b2)--(b3); \draw[ar] (b2)--(b4); \draw[ar] (b4)--(b5);
-\end{scope}
-
-% (c) spatial joint AE
-\begin{scope}[xshift=12.5cm]
-\node[ttl] at (0,0.85) {(c) Spatial joint auto-encoder};
-\node[data, anchor=west] (c0) at (0,0) {image};
-\node[train, right=of c0] (c1) {4 conv\\blocks};
-\node[train, right=of c1] (c2) {map\\$8{\times}8{\times}128$};
-\node[aux, right=of c2] (c3) {decoder};
-\node[train, below=of c2] (c4) {pool, linear};
-\node[data, right=of c4] (c5) {real / fake};
-\draw[ar] (c0)--(c1); \draw[ar] (c1)--(c2); \draw[ar] (c2)--(c3); \draw[ar] (c2)--(c4); \draw[ar] (c4)--(c5);
-\end{scope}
-
-% (d) frozen
-\begin{scope}[yshift=-3.05cm]
-\node[ttl] at (0,0.85) {(d) Frozen foundation model};
-\node[data, anchor=west] (d0) at (0,0) {image};
-\node[frozen, right=of d0] (d1) {CLIP or\\DINOv2};
-\node[frozen, right=of d1] (d2) {embedding\\512 / 384-d};
-\node[train, right=of d2] (d3) {linear};
-\node[data, below=of d3] (d4) {real / fake};
-\draw[ar] (d0)--(d1); \draw[ar] (d1)--(d2); \draw[ar] (d2)--(d3); \draw[ar] (d3)--(d4);
-\end{scope}
-
-% (e) invariance
-\begin{scope}[xshift=6.25cm, yshift=-3.05cm]
-\node[ttl] at (0,0.85) {(e) Generator-invariant features};
-\node[data, anchor=west] (e0) at (0,0) {image};
-\node[train, right=of e0] (e1) {CNN, or\\CLIP + MLP};
-\node[train, right=of e1] (e2) {$z$\\128-d};
-\node[train, right=of e2] (e3) {linear};
-\node[aux, below=of e2] (e4) {reversed gradient\\or MMD penalty};
-\node[data, right=of e4] (e5) {which\\generator?};
-\draw[ar] (e0)--(e1); \draw[ar] (e1)--(e2); \draw[ar] (e2)--(e3); \draw[ar] (e2)--(e4); \draw[ar] (e4)--(e5);
-\end{scope}
-
-% (f) tiny networks
-\begin{scope}[xshift=12.5cm, yshift=-3.05cm]
-\node[ttl] at (0,0.85) {(f) One tiny network per image};
-\node[data, anchor=west] (f0) at (0,0) {$5{\times}5$\\patches};
-\node[aux, right=of f0] (f1) {MLP\\24--12--1};
-\node[train, right=of f1] (f2) {7 errors +\\313 weights};
-\node[train, right=of f2] (f3) {linear};
-\node[data, below=of f1] (f5) {centre pixel};
-\node[data, below=of f3] (f4) {real / fake};
-\draw[ar] (f0)--(f1); \draw[ar] (f1)--(f2); \draw[ar] (f2)--(f3); \draw[ar] (f1)--(f5); \draw[ar] (f3)--(f4);
-\end{scope}
-\end{tikzpicture}
+\includegraphics[width=\textwidth]{figures/architectures.pdf}
 \caption{The six detectors. Blue parts produce the decision, grey parts are
 pretrained and frozen, and orange parts solve an auxiliary task that shapes the
 features. In (e) the CLIP part is also frozen. In (f) the orange network is
@@ -377,9 +295,7 @@ original images. It is still far from dependable, at about 0.75 on unseen
 generators. We learned as much from the failures as from the successes.
 Modelling only
 real images, reconstructing them, or hiding the generator each removes a
-shortcut, but none supplies a better cue in its place. The natural next step is
-to train DINOv2 on resized images too, since it was the more stable of
-the two encoders without them.
+shortcut, but none supplies a better cue in its place.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
