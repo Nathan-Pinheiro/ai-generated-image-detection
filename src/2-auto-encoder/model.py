@@ -1,4 +1,4 @@
-"""Model definitions for the auto-encoder + classification head folder."""
+"""Model definitions for the auto-encoder + head detectors."""
 
 import torch
 import torch.nn as nn
@@ -38,7 +38,9 @@ class AugmentedImages(Dataset):
         return len(self.y)
 
     def __getitem__(self, index):
-        source = self.xr if (self.train and self.mix and torch.rand(()) < 0.5) else self.xo
+        source = (
+            self.xr if (self.train and self.mix and torch.rand(()) < 0.5) else self.xo
+        )
         image = torch.from_numpy(source[index]).permute(2, 0, 1)
         if self.train:
             if torch.rand(()) < 0.5:

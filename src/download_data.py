@@ -34,9 +34,16 @@ GENERATORS = {
     "vqdm": "VQDM",
 }
 
-# All six generators in the dataset. The demo trains on single generators and
-# on nested subsets of these; every folder holds the same 400/150 split.
-DEFAULT_GENERATORS = ["biggan", "adm", "glide", "midjourney", "stable_diffusion", "vqdm"]
+# All six generators in the dataset. The parts train on 1, 3 or 5
+# of these; every folder holds the same 400/150 split.
+DEFAULT_GENERATORS = [
+    "biggan",
+    "adm",
+    "glide",
+    "midjourney",
+    "stable_diffusion",
+    "vqdm",
+]
 
 
 def member_name(row: dict) -> str:
@@ -48,19 +55,30 @@ def member_name(row: dict) -> str:
 
 def existing_counts(output: Path, generator: str) -> dict[str, int]:
     return {
-        f"{split}/{label}": len(list((output / generator / split / label).glob("*.jpg")))
+        f"{split}/{label}": len(
+            list((output / generator / split / label).glob("*.jpg"))
+        )
         for split in ("train", "test")
         for label in ("real", "fake")
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--out", default="images", help="output folder")
-    parser.add_argument("--generators", nargs="+", default=DEFAULT_GENERATORS, choices=sorted(GENERATORS))
+    parser.add_argument(
+        "--generators",
+        nargs="+",
+        default=DEFAULT_GENERATORS,
+        choices=sorted(GENERATORS),
+    )
     parser.add_argument("--train-per-class", type=int, default=400)
     parser.add_argument("--test-per-class", type=int, default=150)
-    parser.add_argument("--keep-cache", action="store_true", help="keep the 700 MB zip after extraction")
+    parser.add_argument(
+        "--keep-cache", action="store_true", help="keep the 700 MB zip after extraction"
+    )
     args = parser.parse_args()
 
     output = Path(args.out)
@@ -70,7 +88,11 @@ def main() -> None:
     todo = []
     for name in args.generators:
         counts = existing_counts(output, name)
-        if any(counts[f"{split}/{label}"] < targets[split] for split in targets for label in ("real", "fake")):
+        if any(
+            counts[f"{split}/{label}"] < targets[split]
+            for split in targets
+            for label in ("real", "fake")
+        ):
             todo.append(name)
         else:
             print(f"{name}: already complete, skipping")
@@ -79,11 +101,15 @@ def main() -> None:
         return
 
     print("downloading metadata ...")
-    metadata_path = Path(hf_hub_download(REPO, META_NAME, repo_type="dataset", local_dir=str(cache)))
+    metadata_path = Path(
+        hf_hub_download(REPO, META_NAME, repo_type="dataset", local_dir=str(cache))
+    )
     rows = pq.read_table(metadata_path).to_pylist()
 
     print("downloading image archive (cached after the first run) ...")
-    zip_path = Path(hf_hub_download(REPO, ZIP_NAME, repo_type="dataset", local_dir=str(cache)))
+    zip_path = Path(
+        hf_hub_download(REPO, ZIP_NAME, repo_type="dataset", local_dir=str(cache))
+    )
 
     with zipfile.ZipFile(zip_path) as archive:
         members = set(archive.namelist())
@@ -103,7 +129,9 @@ def main() -> None:
                         key=lambda row: row["file_path"],
                     )
                     if len(candidates) < target:
-                        print(f"  warning: only {len(candidates)} {split}/{folder} images available")
+                        print(
+                            f"  warning: only {len(candidates)} {split}/{folder} images available"
+                        )
 
                     destination = output / name / split / folder
                     destination.mkdir(parents=True, exist_ok=True)
@@ -118,7 +146,9 @@ def main() -> None:
                         if member not in members:
                             continue
                         with archive.open(member) as source:
-                            with (destination / f"{folder}_{saved:05d}.jpg").open("wb") as target_file:
+                            with (destination / f"{folder}_{saved:05d}.jpg").open(
+                                "wb"
+                            ) as target_file:
                                 shutil.copyfileobj(source, target_file)
                         saved += 1
                     print(f"  {split}/{folder}: {saved} images")

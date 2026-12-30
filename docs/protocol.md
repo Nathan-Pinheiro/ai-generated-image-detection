@@ -1,23 +1,23 @@
 # Protocol
 
-This file define the protocol we followed during this project
+This file defines the protocol we followed during this project.
 
 ## Data
 
-6 differents generators (400 training and 150 test images per generators) from the GenImage dataset.
+Six generators from the GenImage dataset. Each generator has 400 real + 400 fake training images and 150 real + 150 fake test images.
 
 ## Training
 
-### The score :
+### Score
 
-For the training, we used AUC as a score. Each training will stop when a test dataset stop having its score rising.
+We use AUC as the training score. Training stops when the AUC on the test set stops rising.
 
-### The cross validation protocol :
+### Cross-validation
 
-Each time we test a model, we test it using 1, 3 and 5 generator, the remaining generators being unseen.
+Each model is trained on 1, 3 and 5 generators; the remaining generators are unseen.
 
-### The validation and metrics :
+### Evaluation
 
-Each model is tested on _seen_/_unseen_ generators and _original_/_downscaled_ images (128 → 64 → 128).
+Each model is tested on _seen_/_unseen_ generators and _original_/_resized_ images (128 → 64 → 128).
 
-This protocol allow having a true view of how the model behave with seen compared to unseen and original compared to downscaled.
+This shows how the model behaves on seen compared to unseen generators, and on original compared to resized images.
