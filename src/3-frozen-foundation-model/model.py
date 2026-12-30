@@ -1,4 +1,4 @@
-"""Model definitions for the frozen CLIP and pixel-learning detectors."""
+"""Model definitions for the frozen CLIP, DINOv2 and pixel-learning detectors."""
 
 from __future__ import annotations
 
@@ -10,6 +10,11 @@ CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
 CLIP_SIZE = 224
 CLIP_MEAN = (0.48145466, 0.4578275, 0.40821073)
 CLIP_STD = (0.26862954, 0.26130258, 0.27577711)
+
+DINO_MODEL_NAME = "facebook/dinov2-small"
+DINO_SIZE = 224
+DINO_MEAN = (0.485, 0.456, 0.406)
+DINO_STD = (0.229, 0.224, 0.225)
 
 PATCH_RADIUS, HIDDEN, PIXEL_EPOCHS = 2, 12, 7
 TRAIN_PATCHES, ERROR_PATCHES = 1024, 512
@@ -43,6 +48,37 @@ class FrozenCLIP:
             batch = (batch - self.mean) / self.std
             output.append(
                 self.model(pixel_values=batch).image_embeds.float().cpu().numpy()
+            )
+        return np.concatenate(output)
+
+
+class FrozenDINOv2:
+    """Frozen DINOv2 ViT-S/14 image encoder with ImageNet preprocessing."""
+
+    def __init__(self):
+        from transformers import Dinov2Model
+
+        self.model = Dinov2Model.from_pretrained(DINO_MODEL_NAME)
+        self.model.eval().requires_grad_(False).to(DEVICE)
+        self.mean = torch.tensor(DINO_MEAN, device=DEVICE).view(1, 3, 1, 1)
+        self.std = torch.tensor(DINO_STD, device=DEVICE).view(1, 3, 1, 1)
+
+    @torch.no_grad()
+    def __call__(self, images: np.ndarray) -> np.ndarray:
+        output = []
+        for start in range(0, len(images), 64):
+            batch = torch.from_numpy(images[start : start + 64]).to(DEVICE)
+            batch = batch.permute(0, 3, 1, 2).float().div_(255)
+            batch = F.interpolate(
+                batch,
+                size=(DINO_SIZE, DINO_SIZE),
+                mode="bicubic",
+                align_corners=False,
+                antialias=True,
+            ).clamp_(0, 1)
+            batch = (batch - self.mean) / self.std
+            output.append(
+                self.model(pixel_values=batch).pooler_output.float().cpu().numpy()
             )
         return np.concatenate(output)
 
